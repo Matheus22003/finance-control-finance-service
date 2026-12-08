@@ -7,17 +7,30 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.financecontrol.finance.domain.Expense;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-import org.springframework.data.domain.Pageable;
 
 public interface ExpenseRepository extends JpaRepository<Expense, UUID>, JpaSpecificationExecutor<Expense> {
 
     List<Expense> findAllByOwnerUserIdOrderByTransactionDateDescCreatedAtDesc(UUID ownerUserId);
 
     Optional<Expense> findByIdAndOwnerUserId(UUID id, UUID ownerUserId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT expense
+            FROM Expense expense
+            WHERE expense.id = :id
+              AND expense.ownerUserId = :ownerUserId
+            """)
+    Optional<Expense> findByIdAndOwnerUserIdForUpdate(
+            @Param("id") UUID id,
+            @Param("ownerUserId") UUID ownerUserId);
 
     List<Expense> findAllByRecurringTransactionId(UUID recurringTransactionId);
 

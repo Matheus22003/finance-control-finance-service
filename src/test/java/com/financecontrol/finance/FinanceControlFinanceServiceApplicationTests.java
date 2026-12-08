@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.regex.Pattern;
 
@@ -438,6 +439,146 @@ class FinanceControlFinanceServiceApplicationTests {
 
         assertEquals(204, delete("/api/v1/finance/expenses/" + id).statusCode());
         assertEquals(404, get("/api/v1/finance/expenses/" + id).statusCode());
+    }
+
+    @Test
+    void transactionConversionMovesBothTypesAndPreservesGoalContributionSnapshot()
+            throws IOException, InterruptedException {
+        var transactionDate = LocalDate.now();
+        var incomeResponse = post("/api/v1/finance/incomes", """
+                {
+                  "description": "Salary",
+                  "amount": 1000.00,
+                  "transactionDate": "%s"
+                }
+                """.formatted(transactionDate));
+        assertEquals(201, incomeResponse.statusCode());
+        var incomeId = extractId(incomeResponse.body());
+
+        var goalResponse = post("/api/v1/finance/goals", """
+                {
+                  "name": "Emergency reserve",
+                  "targetAmount": 5000.00,
+                  "currentAmount": 0.00,
+                  "targetDate": "%s"
+                }
+                """.formatted(transactionDate.plusMonths(3)));
+        assertEquals(201, goalResponse.statusCode());
+        var goalId = extractId(goalResponse.body());
+
+        var contributionResponse = post(
+                "/api/v1/finance/goals/" + goalId + "/contributions",
+                """
+                {
+                  "amount": 250.00,
+                  "contributionDate": "%s",
+                  "note": "Monthly savings",
+                  "sourceIncomeId": "%s"
+                }
+                """.formatted(transactionDate, incomeId));
+        assertEquals(201, contributionResponse.statusCode());
+
+        var incomeToExpense = post(
+                "/api/v1/finance/transactions/" + incomeId + "/conversion",
+                """
+                {
+                  "sourceType": "INCOME",
+                  "targetType": "EXPENSE",
+                  "description": "Converted salary",
+                  "amount": 900.00,
+                  "transactionDate": "%s",
+                  "category": "FOOD"
+                }
+                """.formatted(transactionDate));
+
+        assertEquals(200, incomeToExpense.statusCode(), incomeToExpense.body());
+        var expenseId = extractId(incomeToExpense.body());
+        assertTrue(!incomeId.equals(expenseId), incomeToExpense.body());
+        assertTrue(incomeRepository.findByIdAndOwnerUserId(
+                UUID.fromString(incomeId), UUID.fromString(DEMO_USER_ID)).isEmpty());
+        var convertedExpense = expenseRepository.findByIdAndOwnerUserId(
+                UUID.fromString(expenseId), UUID.fromString(DEMO_USER_ID)).orElseThrow();
+        assertEquals("Converted salary", convertedExpense.getDescription());
+        assertEquals("FOOD", convertedExpense.getCategory());
+        assertTrue(incomeToExpense.body().contains("\"sourceType\":\"INCOME\""));
+        assertTrue(incomeToExpense.body().contains("\"type\":\"EXPENSE\""));
+
+        var contributions = financialGoalContributionRepository
+                .findAllByFinancialGoalIdAndOwnerUserIdOrderByContributionDateDescCreatedAtDesc(
+                        UUID.fromString(goalId),
+                        UUID.fromString(DEMO_USER_ID));
+        assertEquals(1, contributions.size());
+        assertTrue(contributions.getFirst().getSourceIncomeId() == null);
+        assertEquals("Salary", contributions.getFirst().getSourceIncomeDescription());
+        assertEquals(transactionDate, contributions.getFirst().getSourceIncomeTransactionDate());
+
+        var expenseResponse = post("/api/v1/finance/expenses", """
+                {
+                  "description": "Groceries",
+                  "amount": 65.00,
+                  "transactionDate": "%s",
+                  "category": "FOOD"
+                }
+                """.formatted(transactionDate));
+        assertEquals(201, expenseResponse.statusCode());
+        var sourceExpenseId = extractId(expenseResponse.body());
+
+        var expenseToIncome = post(
+                "/api/v1/finance/transactions/" + sourceExpenseId + "/conversion",
+                """
+                {
+                  "sourceType": "EXPENSE",
+                  "targetType": "INCOME",
+                  "description": "Refund",
+                  "amount": 65.00,
+                  "transactionDate": "%s",
+                  "category": null
+                }
+                """.formatted(transactionDate));
+
+        assertEquals(200, expenseToIncome.statusCode(), expenseToIncome.body());
+        var convertedIncomeId = extractId(expenseToIncome.body());
+        assertTrue(expenseRepository.findByIdAndOwnerUserId(
+                UUID.fromString(sourceExpenseId), UUID.fromString(DEMO_USER_ID)).isEmpty());
+        var convertedIncome = incomeRepository.findByIdAndOwnerUserId(
+                UUID.fromString(convertedIncomeId), UUID.fromString(DEMO_USER_ID)).orElseThrow();
+        assertEquals("Refund", convertedIncome.getDescription());
+        assertTrue(expenseToIncome.body().contains("\"sourceType\":\"EXPENSE\""));
+        assertTrue(expenseToIncome.body().contains("\"type\":\"INCOME\""));
+        assertTrue(expenseToIncome.body().contains("\"category\":null"));
+    }
+
+    @Test
+    void transactionConversionWithInvalidCategoryLeavesIncomeUnchanged()
+            throws IOException, InterruptedException {
+        var incomeResponse = post("/api/v1/finance/incomes", """
+                {
+                  "description": "Salary",
+                  "amount": 1000.00,
+                  "transactionDate": "2026-07-05"
+                }
+                """);
+        assertEquals(201, incomeResponse.statusCode());
+        var incomeId = extractId(incomeResponse.body());
+
+        var response = post(
+                "/api/v1/finance/transactions/" + incomeId + "/conversion",
+                """
+                {
+                  "sourceType": "INCOME",
+                  "targetType": "EXPENSE",
+                  "description": "Salary",
+                  "amount": 1000.00,
+                  "transactionDate": "2026-07-05",
+                  "category": "NOT_A_CATEGORY"
+                }
+                """);
+
+        assertEquals(400, response.statusCode());
+        assertTrue(incomeRepository.findByIdAndOwnerUserId(
+                UUID.fromString(incomeId), UUID.fromString(DEMO_USER_ID)).isPresent());
+        assertTrue(expenseRepository.findAllByOwnerUserIdOrderByTransactionDateDescCreatedAtDesc(
+                UUID.fromString(DEMO_USER_ID)).isEmpty());
     }
 
     @Test
