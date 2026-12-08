@@ -19,7 +19,7 @@ public record TransactionConversionRequest(
         TransactionKind targetType,
 
         @NotBlank(message = "Description is required.")
-        @Size(max = 200, message = "Description must contain at most 200 characters.")
+        @Size(min = 1, max = 200, message = "Description must contain between 1 and 200 characters.")
         String description,
 
         @NotNull(message = "Amount is required.")

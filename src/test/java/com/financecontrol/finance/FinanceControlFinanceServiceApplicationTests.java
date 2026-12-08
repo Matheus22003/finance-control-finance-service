@@ -575,6 +575,9 @@ class FinanceControlFinanceServiceApplicationTests {
                 """);
 
         assertEquals(400, response.statusCode());
+        assertTrue(response.headers().firstValue("content-type").orElse("")
+                .startsWith("application/problem+json"));
+        assertTrue(response.body().contains("\"title\":\"Validation failed\""), response.body());
         assertTrue(incomeRepository.findByIdAndOwnerUserId(
                 UUID.fromString(incomeId), UUID.fromString(DEMO_USER_ID)).isPresent());
         assertTrue(expenseRepository.findAllByOwnerUserIdOrderByTransactionDateDescCreatedAtDesc(
