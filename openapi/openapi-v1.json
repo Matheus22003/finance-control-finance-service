@@ -25,6 +25,9 @@
     "name" : "Cash-flow projections",
     "description" : "Forecasts based on recorded and recurring transactions"
   }, {
+    "name" : "Transactions",
+    "description" : "Income and expense conversion"
+  }, {
     "name" : "Financial goal contributions",
     "description" : "Immutable savings goal ledger"
   }, {
@@ -625,6 +628,83 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/MonthlyBudgetResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/transactions/{id}/conversion" : {
+      "post" : {
+        "tags" : [ "Transactions" ],
+        "summary" : "Convert an income to an expense or vice versa",
+        "description" : "The conversion runs in one Finance Service database transaction. A successful conversion creates a new transaction ID and removes the source record. Category is required when targetType is EXPENSE and must be null when targetType is INCOME. Recurrence occurrence metadata is preserved without changing the recurring rule. Income goal contribution snapshots remain in the goal ledger while their source income reference is cleared by the database.",
+        "operationId" : "ConvertTransactionType",
+        "parameters" : [ {
+          "name" : "X-Finance-Control-User-Id",
+          "in" : "header",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TransactionConversionRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Transaction converted",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TransactionConversionResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid conversion request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Source transaction not found",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conversion conflicts with the current data state",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
                 }
               }
             }
@@ -1794,6 +1874,112 @@
             }
           }
         }
+      },
+      "TransactionConversionRequest" : {
+        "type" : "object",
+        "properties" : {
+          "sourceType" : {
+            "type" : "string",
+            "enum" : [ "INCOME", "EXPENSE" ]
+          },
+          "targetType" : {
+            "type" : "string",
+            "enum" : [ "INCOME", "EXPENSE" ]
+          },
+          "description" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 1
+          },
+          "amount" : {
+            "type" : "number",
+            "minimum" : 0.01
+          },
+          "transactionDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "category" : {
+            "type" : [ "string", "null" ],
+            "maxLength" : 50,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "amount", "category", "description", "sourceType", "targetType", "transactionDate" ]
+      },
+      "ProblemDetail" : {
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string",
+            "format" : "uri"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "detail" : {
+            "type" : "string"
+          },
+          "instance" : {
+            "type" : "string",
+            "format" : "uri"
+          },
+          "properties" : {
+            "type" : "object",
+            "additionalProperties" : { }
+          }
+        }
+      },
+      "TransactionConversionResponse" : {
+        "type" : "object",
+        "properties" : {
+          "sourceId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "sourceType" : {
+            "type" : "string",
+            "enum" : [ "INCOME", "EXPENSE" ]
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "type" : {
+            "type" : "string",
+            "enum" : [ "INCOME", "EXPENSE" ]
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "amount" : {
+            "type" : "number"
+          },
+          "transactionDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "category" : {
+            "type" : [ "string", "null" ]
+          },
+          "recurringTransactionId" : {
+            "type" : [ "string", "null" ],
+            "format" : "uuid"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "updatedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        },
+        "required" : [ "amount", "category", "createdAt", "description", "id", "recurringTransactionId", "sourceId", "sourceType", "transactionDate", "type", "updatedAt" ]
       },
       "RecurringTransactionRequest" : {
         "type" : "object",
