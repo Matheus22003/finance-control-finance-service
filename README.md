@@ -1,32 +1,50 @@
 # Finance Control - Finance Service
 
-Microserviço responsável pelo domínio financeiro pessoal: receitas, despesas, categorias e resumos mensais. Ele é consumido somente pelo BFF dentro da arquitetura do Finance Control.
+**English** | [Português (Brasil)](README.pt-BR.md)
 
-## Posição na arquitetura
+Microservice responsible for personal finance: income, expenses, categories and monthly summaries. Within Finance Control, it is consumed only by the BFF.
 
-Este serviço é interno: não emite nem valida JWT e não deve ser acessado por
-clientes. O [`finance-control-bff`](https://github.com/Matheus22003/finance-control-bff)
-é a única fachada pública; o banco deste domínio é isolado dos demais.
+## Place in the architecture
 
-### Mapa do projeto
+This service is internal: it neither issues nor validates JWT and must not be
+accessed by clients. The [finance-control-bff](https://github.com/Matheus22003/finance-control-bff)
+is the only public facade; this domain's database is isolated from the others.
 
-| Repositório | Papel |
+```mermaid
+flowchart LR
+    Clients[Web and mobile] -->|HTTPS /api/v1| BFF[BFF: authentication and authorization]
+    BFF -->|Internal HTTP + user identity| Finance[Finance Service]
+    BFF -->|Internal HTTP| Debt[Debt Service]
+    BFF --> BffDb[(BFF PostgreSQL)]
+    Finance --> FinanceDb[(Finance PostgreSQL)]
+    Debt --> DebtDb[(Debt PostgreSQL)]
+```
+
+Each service accesses only its own database. `X-Finance-Control-User-Id` is an
+internal user scope header, not a credential; the network must prevent direct
+client access to this service.
+
+### Project map
+
+| Repository | Role |
 |---|---|
-| [`finance-control-bff`](https://github.com/Matheus22003/finance-control-bff) | API pública e agregação |
-| `finance-control-finance-service` | Receitas, despesas, categorias, orçamento, recorrências, metas e projeções |
-| [`finance-control-debt-service`](https://github.com/Matheus22003/finance-control-debt-service) | Pessoas, grupos, dívidas e pagamentos |
-| [`finance-control-infra`](https://github.com/Matheus22003/finance-control-infra) | PostgreSQL, redes, Compose e deploy |
-| [`finance-control-docs`](https://github.com/Matheus22003/finance-control-docs) | Contratos, arquitetura e operação |
+| [`finance-control-frontend`](https://github.com/Matheus22003/finance-control-frontend) | Angular web client |
+| [`finance-control-mobile`](https://github.com/Matheus22003/finance-control-mobile) | Native Expo client |
+| [`finance-control-bff`](https://github.com/Matheus22003/finance-control-bff) | Public API and aggregation |
+| `finance-control-finance-service` | Income, expenses, categories, budgets, recurring transactions, goals and projections |
+| [`finance-control-debt-service`](https://github.com/Matheus22003/finance-control-debt-service) | People, groups, debts and payments |
+| [`finance-control-infra`](https://github.com/Matheus22003/finance-control-infra) | PostgreSQL, networks, Compose and deployment |
+| [`finance-control-docs`](https://github.com/Matheus22003/finance-control-docs) | Contracts, architecture and operations |
 
-Para executar o serviço integrado, use o Compose do repositório de infraestrutura;
-para entender os contratos públicos, consulte `finance-control-docs`.
+Use the infrastructure repository's Compose setup to run the integrated service;
+see `finance-control-docs` for public contracts.
 
 ## Stack
 
 - Java `21`
 - Spring Boot `4.0.3`
 - Spring MVC
-- Spring Data JPA com Hibernate `7.2.4.Final`
+- Spring Data JPA with Hibernate
 - PostgreSQL JDBC `42.7.10`
 - Flyway `11.14.1`
 - Spring Boot Actuator
@@ -36,138 +54,157 @@ para entender os contratos públicos, consulte `finance-control-docs`.
 
 ## Endpoints
 
-| Método | Caminho | Descrição |
+| Method | Path | Description |
 |---|---|---|
-| `GET` | `/health` | Estado da aplicação |
-| `GET` | `/api/v1/finance/incomes` | Lista receitas |
-| `GET` | `/api/v1/finance/incomes/{id}` | Consulta uma receita |
-| `GET` | `/api/v1/finance/incomes/{id}/goal-allocations` | Detalha as metas e os aportes que consomem a receita |
-| `POST` | `/api/v1/finance/incomes` | Cria uma receita |
-| `PUT` | `/api/v1/finance/incomes/{id}` | Atualiza uma receita |
-| `DELETE` | `/api/v1/finance/incomes/{id}` | Exclui uma receita |
-| `GET` | `/api/v1/finance/expenses` | Lista despesas |
-| `GET` | `/api/v1/finance/expenses/{id}` | Consulta uma despesa |
-| `POST` | `/api/v1/finance/expenses` | Cria uma despesa |
-| `PUT` | `/api/v1/finance/expenses/{id}` | Atualiza uma despesa |
-| `DELETE` | `/api/v1/finance/expenses/{id}` | Exclui uma despesa |
-| `GET` | `/api/v1/finance/recurring-transactions` | Lista regras recorrentes |
-| `POST` | `/api/v1/finance/recurring-transactions` | Cria uma recorrência semanal, mensal ou anual |
-| `PUT` | `/api/v1/finance/recurring-transactions/{id}` | Atualiza, pausa ou reativa uma recorrência |
-| `DELETE` | `/api/v1/finance/recurring-transactions/{id}` | Exclui a regra e mantém ocorrências já geradas |
-| `GET` | `/api/v1/finance/budgets?month=yyyy-MM` | Retorna orçamento e consumo por categoria |
-| `PUT` | `/api/v1/finance/budgets/{category}?month=yyyy-MM` | Define o limite mensal da categoria |
-| `DELETE` | `/api/v1/finance/budgets/{category}?month=yyyy-MM` | Remove o limite da categoria |
-| `GET` | `/api/v1/finance/categories` | Lista categorias de despesa |
-| `POST` | `/api/v1/finance/categories` | Cria uma categoria personalizada |
-| `PUT` | `/api/v1/finance/categories/{id}` | Renomeia uma categoria personalizada |
-| `DELETE` | `/api/v1/finance/categories/{id}` | Exclui uma categoria personalizada sem vínculos |
-| `GET` | `/api/v1/finance/summary?month=yyyy-MM` | Calcula o resumo mensal |
-| `GET` | `/api/v1/finance/trends?month=yyyy-MM&months=6` | Retorna a evolução de receitas, despesas e saldo de 2 a 12 meses |
-| `GET` | `/api/v1/finance/goals` | Lista as metas financeiras do usuário |
-| `POST` | `/api/v1/finance/goals` | Cria uma meta financeira |
-| `GET` | `/api/v1/finance/goals/{id}` | Consulta uma meta financeira |
-| `PUT` | `/api/v1/finance/goals/{id}` | Atualiza nome, objetivo e prazo |
-| `DELETE` | `/api/v1/finance/goals/{id}` | Exclui uma meta financeira |
-| `GET` | `/api/v1/finance/goals/{id}/contributions` | Lista o histórico de aportes da meta |
-| `POST` | `/api/v1/finance/goals/{id}/contributions` | Registra um aporte manual ou vinculado a uma receita e recalcula o progresso |
-| `DELETE` | `/api/v1/finance/goals/{id}/contributions/{contributionId}` | Remove um aporte e recalcula o progresso |
-| `GET` | `/api/v1/finance/projections/cash-flow?months=6` | Projeta de 1 a 12 meses usando lançamentos registrados e recorrências futuras |
-| `GET` | `/openapi/v1.json` | Documento OpenAPI |
+| `GET` | `/health` | Application status |
+| `GET` | `/health/liveness` | Process state in the Actuator liveness group |
+| `GET` | `/health/readiness` | State of the Actuator readiness group |
+| `GET` | `/api/v1/finance/incomes` | Lists income |
+| `GET` | `/api/v1/finance/incomes/{id}` | Gets an income entry |
+| `GET` | `/api/v1/finance/incomes/{id}/goal-allocations` | Details the goals and contributions consuming income |
+| `POST` | `/api/v1/finance/incomes` | Creates income |
+| `PUT` | `/api/v1/finance/incomes/{id}` | Updates income |
+| `DELETE` | `/api/v1/finance/incomes/{id}` | Deletes income |
+| `GET` | `/api/v1/finance/expenses` | Lists expenses |
+| `GET` | `/api/v1/finance/expenses/{id}` | Gets an expense |
+| `POST` | `/api/v1/finance/expenses` | Creates an expense |
+| `PUT` | `/api/v1/finance/expenses/{id}` | Updates an expense |
+| `DELETE` | `/api/v1/finance/expenses/{id}` | Deletes an expense |
+| `GET` | `/api/v1/finance/recurring-transactions` | Lists recurring rules |
+| `POST` | `/api/v1/finance/recurring-transactions` | Creates a weekly, monthly or yearly recurrence |
+| `PUT` | `/api/v1/finance/recurring-transactions/{id}` | Updates, pauses or resumes a recurrence |
+| `DELETE` | `/api/v1/finance/recurring-transactions/{id}` | Deletes the rule while retaining generated occurrences |
+| `GET` | `/api/v1/finance/budgets?month=yyyy-MM` | Returns budgets and spending per category |
+| `PUT` | `/api/v1/finance/budgets/{category}?month=yyyy-MM` | Sets the category's monthly limit |
+| `DELETE` | `/api/v1/finance/budgets/{category}?month=yyyy-MM` | Removes the category limit |
+| `GET` | `/api/v1/finance/categories` | Lists expense categories |
+| `POST` | `/api/v1/finance/categories` | Creates a custom category |
+| `PUT` | `/api/v1/finance/categories/{id}` | Renames a custom category |
+| `DELETE` | `/api/v1/finance/categories/{id}` | Deletes an unreferenced custom category |
+| `GET` | `/api/v1/finance/summary?month=yyyy-MM` | Calculates the monthly summary |
+| `GET` | `/api/v1/finance/trends?month=yyyy-MM&months=6` | Returns income, expenses and balance trends over 2 to 12 months |
+| `GET` | `/api/v1/finance/goals` | Lists the user's financial goals |
+| `POST` | `/api/v1/finance/goals` | Creates a financial goal |
+| `GET` | `/api/v1/finance/goals/{id}` | Gets a financial goal |
+| `PUT` | `/api/v1/finance/goals/{id}` | Updates name, target and deadline |
+| `DELETE` | `/api/v1/finance/goals/{id}` | Deletes a financial goal |
+| `GET` | `/api/v1/finance/goals/{id}/contributions` | Lists a goal's contribution history |
+| `POST` | `/api/v1/finance/goals/{id}/contributions` | Records a manual or income-linked contribution and recalculates progress |
+| `DELETE` | `/api/v1/finance/goals/{id}/contributions/{contributionId}` | Removes a contribution and recalculates progress |
+| `GET` | `/api/v1/finance/projections/cash-flow?months=6` | Projects 1 to 12 months using recorded transactions and future recurrences |
+| `GET` | `/openapi/v1.json` | OpenAPI document |
 | `GET` | `/swagger` | Swagger UI |
 
-O endpoint interno `DELETE /api/v1/internal/account-data` exclui receitas, despesas, recorrências, orçamentos e metas privadas do usuário do header interno.
+The internal `DELETE /api/v1/internal/account-data` endpoint deletes private income, expenses, recurrences, budgets and goals for the user identified by the internal header.
 
-O parâmetro `month` é opcional. Quando omitido, resumo, tendência e orçamento usam o mês atual em UTC. A tendência termina no mês de referência e aceita de 2 a 12 meses consecutivos.
+The `month` parameter is optional. When omitted, summary, trends and budgets use the current UTC month. Trends end at the reference month and accept 2 to 12 consecutive months.
 
-As listagens aceitam filtros inclusivos: `from` e `to` no formato `yyyy-MM-dd`; despesas também aceitam `category`. Regras recorrentes materializam ocorrências vencidas de forma idempotente ao serem criadas, ao consultar dados do usuário e diariamente às `00:05`.
+Lists accept inclusive `from` and `to` filters in `yyyy-MM-dd` format; expenses also accept `category`. Recurring rules materialize due occurrences idempotently on creation, when querying user data, and daily at `00:05`.
 
-O valor atual de uma meta é controlado pelo ledger de aportes. A criação aceita um saldo inicial; depois disso, alterações de progresso usam os endpoints de `contributions`, preservando data e observação de cada movimentação. Um aporte pode informar `sourceIncomeId`; o serviço valida que a receita pertence ao mesmo usuário e grava um snapshot da descrição, valor e data para manter a rastreabilidade mesmo se a receita for alterada ou removida posteriormente.
+A goal's current amount is controlled by the contribution ledger. Creation accepts an initial balance; subsequent progress changes use `contributions` endpoints, preserving each movement's date and note. A contribution may specify `sourceIncomeId`; the service verifies that the income belongs to the same user and stores a snapshot of its description, amount and date for traceability even if the income is later changed or deleted.
 
-Receitas retornam `goalAllocatedAmount` e `goalAvailableAmount`. A soma dos aportes vinculados nunca pode ultrapassar o valor da receita, inclusive em requisições concorrentes, e a receita não pode ser reduzida para um valor inferior ao que já está reservado em metas. Excluir um aporte libera novamente o respectivo valor.
+Income returns `goalAllocatedAmount` and `goalAvailableAmount`. Linked contributions must never exceed the income amount, including concurrent requests, and income cannot be reduced below the amount reserved for goals. Deleting a contribution releases its amount again.
 
-Cada usuário possui as seis categorias padrão e pode criar categorias próprias. Os códigos são estáveis para preservar relatórios ao renomear; categorias padrão são protegidas e categorias personalizadas só podem ser excluídas quando não possuem despesas, orçamentos ou recorrências vinculadas.
+Each user has six default categories and may create custom ones. Stable codes preserve reports after renaming; default categories are protected and custom categories can be deleted only when no expenses, budgets or recurrences reference them.
 
-O Finance Service não emite nem valida JWT. A autenticação é responsabilidade exclusiva do BFF, e no Docker Compose este serviço permanece em rede interna.
-O endpoint de ciclo de vida é idempotente e recebe `X-Finance-Control-User-Id` somente pela rede interna.
+Finance Service neither issues nor validates JWT. Authentication belongs exclusively to the BFF, and this service stays on an internal network in Docker Compose.
+The lifecycle endpoint is idempotent and receives `X-Finance-Control-User-Id` only over the internal network.
 
-## Observabilidade
+## Observability
 
-Cada requisição recebe um UUID no header `X-Correlation-ID`. O serviço preserva
-um valor válido propagado pelo BFF ou gera um novo, devolve-o na resposta e o
-inclui nas respostas ProblemDetails. Os logs de console usam JSON no formato
-Logstash e registram o ID de correlação, método, caminho, status HTTP e duração,
-sem registrar payloads ou identificadores financeiros.
+Each request receives a UUID in `X-Correlation-ID`. The service preserves a valid
+value propagated by the BFF or generates a new one, returns it in the response
+and includes it in ProblemDetails responses. Console logs use Logstash JSON and
+record correlation ID, method, path, HTTP status and duration without logging
+payloads or financial identifiers.
 
-## Persistência
+## Persistence
 
-O schema é controlado exclusivamente pelo Flyway. O Hibernate usa `ddl-auto: validate` e não cria ou modifica tabelas automaticamente.
+Flyway exclusively controls the schema. Hibernate uses `ddl-auto: validate` and does not automatically create or modify tables.
 
-Migration atual:
+Current migrations:
 
-- `V1__create_finance_tables.sql`: tabelas `incomes` e `expenses`, constraints e índices.
-- `V2__scope_finance_data_by_user.sql`: isolamento das receitas e despesas pelo proprietário.
-- `V3__add_budgets_and_recurring_transactions.sql`: regras recorrentes, ocorrências e orçamentos mensais.
-- `V4__add_financial_goals.sql`: metas financeiras isoladas por usuário, constraints e índice por prazo.
-- `V5__add_financial_goal_contributions.sql`: ledger de aportes com backfill do saldo inicial, isolamento por usuário e atualização segura do progresso.
-- `V6__link_goal_contributions_to_incomes.sql`: vínculo opcional com receitas e snapshot auditável da origem do aporte.
-- `V7__add_custom_finance_categories.sql`: catálogo de categorias por usuário, backfill dos códigos padrão e integridade referencial para despesas, orçamentos e recorrências.
+- `V1__create_finance_tables.sql`: `incomes` and `expenses` tables, constraints and indexes.
+- `V2__scope_finance_data_by_user.sql`: scopes income and expenses by owner.
+- `V3__add_budgets_and_recurring_transactions.sql`: recurring rules, occurrences and monthly budgets.
+- `V4__add_financial_goals.sql`: goals scoped by user, constraints and deadline index.
+- `V5__add_financial_goal_contributions.sql`: contribution ledger with initial balance backfill, user isolation and safe progress updates.
+- `V6__link_goal_contributions_to_incomes.sql`: optional income link and auditable contribution source snapshot.
+- `V7__add_custom_finance_categories.sql`: per-user category catalog, default code backfill and referential integrity for expenses, budgets and recurrences.
 
-Variáveis de conexão:
+Connection variables:
 
-| Variável | Valor local padrão |
+| Variable | Local default |
 |---|---|
 | `SPRING_DATASOURCE_URL` | `jdbc:postgresql://localhost:5432/finance_control_finance` |
 | `SPRING_DATASOURCE_USERNAME` | `finance_app` |
 | `SPRING_DATASOURCE_PASSWORD` | `local_finance_password` |
 
-## Execução local
+## Local execution
 
-Requer JDK `21`, Maven `3.9.12` e um PostgreSQL disponível com as credenciais configuradas.
+Requires JDK `21`, Maven `3.9.12` and an available PostgreSQL database with configured credentials.
 
 ```powershell
 mvn --batch-mode --no-transfer-progress clean verify
 mvn spring-boot:run
 ```
 
-A aplicação escuta em `http://localhost:8081`. A porta pode ser alterada por `SERVER_PORT`.
+The application listens at `http://localhost:8081`. Override the port with `SERVER_PORT`.
 
-O arquivo `finance-control-finance-service.http` contém exemplos completos para IntelliJ IDEA.
+See the examples in [finance-control-finance-service.http](finance-control-finance-service.http),
+the [versioned OpenAPI contract](openapi/openapi-v1.json) and
+[controllers](src/main/java/com/financecontrol/finance/api) for payloads and responses.
+Connection and port defaults are in [application.yml](src/main/resources/application.yml).
 
 ## Docker Compose
 
-O ambiente integrado deve ser iniciado pelo repositório `finance-control-infra`:
+For the integrated environment, follow the [finance-control-infra README](https://github.com/Matheus22003/finance-control-infra#readme),
+including that repository's prerequisites, variables and Compose command.
 
-```powershell
-Set-Location ..\finance-control-infra
-Copy-Item .env.example .env
-docker compose up --build --detach --wait
-```
+Finance Service does not publish a host port in that environment. Application calls go through the BFF.
 
-O Finance Service não publica uma porta no host nesse ambiente. As chamadas da aplicação passam pelo BFF.
+## Tests
 
-## Testes
-
-Os testes usam H2 `2.4.240` em modo de compatibilidade PostgreSQL e executam a mesma migration Flyway usada em produção. O build da imagem também executa `mvn clean verify`.
+The [test profile](src/test/resources/application-test.yml) uses H2 `2.4.240` in
+PostgreSQL compatibility mode and runs the Flyway migrations from
+`src/main/resources/db/migration`, with Hibernate validation. This does not
+establish execution against real PostgreSQL, its lock/concurrency semantics,
+backup/restore or integrated delivery through the BFF. The image build also runs
+`mvn clean verify`.
 
 ```powershell
 mvn --batch-mode --no-transfer-progress clean verify
 docker build --tag finance-control-finance-service:local .
 ```
 
-## Integração contínua
+## Continuous integration
 
-O workflow `.github/workflows/ci.yml` é executado em pushes e pull requests para
-`main` e `develop`, além de permitir execução manual. A pipeline usa o próprio
-Dockerfile, que fixa Maven `3.9.12` e Java `21`, para compilar o serviço, executar
-os testes e validar a imagem final.
+The [ci.yml](.github/workflows/ci.yml) workflow runs on pushes and pull requests
+to `main` and `develop`, and manually. It uses the Dockerfile, which pins Maven
+`3.9.12` and Java `21`, to compile the service, run tests and validate the final
+image. It also validates the OpenAPI snapshot with oasdiff and, for PRs whose
+base has a contract, blocks breaking changes classified as errors.
 
-O workflow `.github/workflows/publish-image.yml` publica no GHCR uma imagem
-multiarch `linux/amd64` e `linux/arm64` quando uma tag `v*` é criada ou por
-execução manual. A publicação inclui SBOM e proveniência do build.
+The [publish-image.yml](.github/workflows/publish-image.yml) workflow publishes
+`ghcr.io/matheus22003/finance-control-finance-service` for `linux/amd64` and
+`linux/arm64`, with SBOM and provenance, on pushes to `main`/`develop`, `v*` tags
+or manual runs. `main` and `develop` receive the branch tag and
+`sha-<first 12 characters>`; `v*` tags lose the `v` prefix; manual runs on another
+branch use `manual-<12 characters>`.
+CI and publication are separate workflows; publication does not wait for the CI
+workflow result. There is no path filter: merging only README changes into `main`
+can also publish an image. A consumer with automatic updates may deploy it;
+publication, deployment and database migration are distinct operations.
 
-## Versões diretas
+The current [Dockerfile](Dockerfile) healthcheck probes `/health`. This global
+health endpoint may query the datasource; liveness/readiness do not establish
+database integrity. This branch's configuration does not include pool adjustments
+from unmerged PRs. Use the [versioned migrations](src/main/resources/db/migration)
+and a separate PostgreSQL rehearsal for migration decisions.
 
-Dependências:
+## Direct versions
+
+Dependencies:
 
 - `org.springframework.boot:spring-boot-starter-web:4.0.3`
 - `org.springframework.boot:spring-boot-starter-actuator:4.0.3`
@@ -180,15 +217,22 @@ Dependências:
 - `org.springframework.boot:spring-boot-starter-test:4.0.3`
 - `com.h2database:h2:2.4.240`
 
-Plugins Maven:
+Maven plugins:
 
 - `org.apache.maven.plugins:maven-compiler-plugin:3.14.1`
 - `org.apache.maven.plugins:maven-surefire-plugin:3.5.4`
 - `org.springframework.boot:spring-boot-maven-plugin:4.0.3`
 
-Imagens Docker:
+Docker images:
 
 - Build: `maven:3.9.12-eclipse-temurin-21-alpine`
 - Runtime: `eclipse-temurin:21.0.11_10-jre-alpine-3.23`
 
-As imagens também estão fixadas por digest no Dockerfile.
+Images are also pinned by digest in the Dockerfile.
+
+## Contributing and documentation
+
+Verify these versions in [pom.xml](pom.xml) and the [Dockerfile](Dockerfile).
+Run the checks before opening PRs. API changes must keep the OpenAPI contract
+and BFF compatible. Keep `README.md` (English) and `README.pt-BR.md` synchronized,
+including commands, links and diagrams; both languages should be reviewed before merging.
