@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -47,6 +48,21 @@ class HealthAndPoolConfigurationTests {
         assertEquals(10, dataSource.getMaximumPoolSize());
     }
 
+    @Test
+    @DirtiesContext
+    void livenessStaysUpWhileAggregateHealthFailsWhenDatasourceIsUnavailable()
+            throws IOException, InterruptedException {
+        dataSource.close();
+
+        var liveness = get("/health/liveness");
+        var aggregateHealth = get("/health");
+
+        assertEquals(200, liveness.statusCode(), liveness.body());
+        assertTrue(liveness.body().contains("\"status\":\"UP\""), liveness.body());
+        assertEquals(503, aggregateHealth.statusCode(), aggregateHealth.body());
+        assertTrue(aggregateHealth.body().contains("\"status\":\"DOWN\""),
+                aggregateHealth.body());
+    }
     private HttpResponse<String> get(String path) throws IOException, InterruptedException {
         var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).GET().build();
         return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
