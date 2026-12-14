@@ -17,8 +17,12 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "spring.datasource.url=jdbc:h2:mem:finance-health-probes;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE")
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {
+                "spring.datasource.url=jdbc:h2:mem:finance-health-probes"
+                        + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE"
+        })
 @ActiveProfiles("test")
 class HealthAndPoolConfigurationTests {
 
@@ -64,6 +68,7 @@ class HealthAndPoolConfigurationTests {
         assertTrue(aggregateHealth.body().contains("\"status\":\"DOWN\""),
                 aggregateHealth.body());
     }
+
     private HttpResponse<String> get(String path) throws IOException, InterruptedException {
         var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).GET().build();
         return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
