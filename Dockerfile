@@ -23,6 +23,6 @@ USER finance
 EXPOSE 8081
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
-    CMD wget -q -O - http://127.0.0.1:8081/health > /dev/null || exit 1
+    CMD wget -q -O - http://127.0.0.1:8081/health/liveness > /dev/null || exit 1
 
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-jar", "/app/finance-control-finance-service.jar"]
