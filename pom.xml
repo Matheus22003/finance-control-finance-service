@@ -1,3 +1,4 @@
+successfully downloaded text file (SHA: 7fd7186dbace4b8afddeac682aabe129397bcedc)
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -23,7 +24,7 @@
     <springdoc.version>3.0.3</springdoc.version>
     <flyway.version>11.14.1</flyway.version>
     <postgresql.version>42.7.10</postgresql.version>
-    <h2.version>2.4.240</h2.version>
+    <h2.version>2.5.252</h2.version>
     <maven-compiler-plugin.version>3.14.1</maven-compiler-plugin.version>
     <maven-surefire-plugin.version>3.5.4</maven-surefire-plugin.version>
   </properties>
