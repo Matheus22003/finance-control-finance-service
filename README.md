@@ -2,6 +2,8 @@
 
 **English** | [Português (Brasil)](README.pt-BR.md)
 
+[![CI](https://github.com/Matheus22003/finance-control-finance-service/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Matheus22003/finance-control-finance-service/actions/workflows/ci.yml)
+
 Microservice responsible for personal finance: income, expenses, categories, recurring transactions, budgets, goals, atomic conversions, monthly summaries, projections and historical reports. Within Finance Control, it is consumed only by the BFF.
 
 ## Place in the architecture
