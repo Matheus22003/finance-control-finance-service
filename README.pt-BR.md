@@ -2,7 +2,7 @@
 
 [English](README.md) | **Português (Brasil)**
 
-Microserviço responsável pelo domínio financeiro pessoal: receitas, despesas, categorias e resumos mensais. Ele é consumido somente pelo BFF dentro da arquitetura do Finance Control.
+Microserviço responsável pelo domínio financeiro pessoal: receitas, despesas, categorias, recorrências, orçamentos, metas, conversões atômicas, resumos mensais, projeções e relatórios históricos. Ele é consumido somente pelo BFF dentro da arquitetura do Finance Control.
 
 ## Posição na arquitetura
 
@@ -39,6 +39,10 @@ acesso direto de clientes a este serviço.
 Para executar o serviço integrado, use o Compose do repositório de infraestrutura;
 para entender os contratos públicos, consulte `finance-control-docs`.
 
+### Estado operacional atual (18/12/2026)
+
+Na topologia atual de produção a custo zero, o Finance Service roda no ZimaOS com seu próprio banco PostgreSQL `17` local e isolado (`17.12`: `fc_finance`, sem porta `5432` exposta no host). O Neon permanece intacto apenas como reserva e não é o banco primário ativo. O serviço é consumido exclusivamente via BFF pelo cliente web Angular na Vercel e pelo APK Android interno `1.0.1` (`versionCode 6`, validado em Android em 18/12/2026).
+
 ## Stack
 
 - Java `21`
@@ -70,6 +74,7 @@ para entender os contratos públicos, consulte `finance-control-docs`.
 | `POST` | `/api/v1/finance/expenses` | Cria uma despesa |
 | `PUT` | `/api/v1/finance/expenses/{id}` | Atualiza uma despesa |
 | `DELETE` | `/api/v1/finance/expenses/{id}` | Exclui uma despesa |
+| `POST` | `/api/v1/finance/transactions/{id}/conversion` | Converte atomicamente uma receita em despesa ou vice-versa (gera novo ID e exclui a origem) |
 | `GET` | `/api/v1/finance/recurring-transactions` | Lista regras recorrentes |
 | `POST` | `/api/v1/finance/recurring-transactions` | Cria uma recorrência semanal, mensal ou anual |
 | `PUT` | `/api/v1/finance/recurring-transactions/{id}` | Atualiza, pausa ou reativa uma recorrência |
@@ -83,19 +88,22 @@ para entender os contratos públicos, consulte `finance-control-docs`.
 | `DELETE` | `/api/v1/finance/categories/{id}` | Exclui uma categoria personalizada sem vínculos |
 | `GET` | `/api/v1/finance/summary?month=yyyy-MM` | Calcula o resumo mensal |
 | `GET` | `/api/v1/finance/trends?month=yyyy-MM&months=6` | Retorna a evolução de receitas, despesas e saldo de 2 a 12 meses |
+| `GET` | `/api/v1/finance/reports/overview?from=yyyy-MM&to=yyyy-MM` | Retorna a análise financeira histórica de um período mensal (padrão de 6 meses terminando no mês atual em UTC) |
 | `GET` | `/api/v1/finance/goals` | Lista as metas financeiras do usuário |
 | `POST` | `/api/v1/finance/goals` | Cria uma meta financeira |
 | `GET` | `/api/v1/finance/goals/{id}` | Consulta uma meta financeira |
 | `PUT` | `/api/v1/finance/goals/{id}` | Atualiza nome, objetivo e prazo |
 | `DELETE` | `/api/v1/finance/goals/{id}` | Exclui uma meta financeira |
-| `GET` | `/api/v1/finance/goals/{id}/contributions` | Lista o histórico de aportes da meta |
-| `POST` | `/api/v1/finance/goals/{id}/contributions` | Registra um aporte manual ou vinculado a uma receita e recalcula o progresso |
-| `DELETE` | `/api/v1/finance/goals/{id}/contributions/{contributionId}` | Remove um aporte e recalcula o progresso |
+| `GET` | `/api/v1/finance/goals/{goalId}/contributions` | Lista o histórico de aportes da meta |
+| `POST` | `/api/v1/finance/goals/{goalId}/contributions` | Registra um aporte manual ou vinculado a uma receita e recalcula o progresso |
+| `DELETE` | `/api/v1/finance/goals/{goalId}/contributions/{contributionId}` | Remove um aporte e recalcula o progresso |
 | `GET` | `/api/v1/finance/projections/cash-flow?months=6` | Projeta de 1 a 12 meses usando lançamentos registrados e recorrências futuras |
 | `GET` | `/openapi/v1.json` | Documento OpenAPI |
 | `GET` | `/swagger` | Swagger UI |
 
 O endpoint interno `DELETE /api/v1/internal/account-data` exclui receitas, despesas, recorrências, orçamentos e metas privadas do usuário do header interno.
+
+`POST /api/v1/finance/transactions/{id}/conversion` executa dentro de uma única transação de banco: cria o registro de destino com um novo ID e remove a transação de origem. `category` é obrigatório quando `targetType` é `EXPENSE` e deve ser `null` quando `targetType` é `INCOME`. Os metadados da ocorrência recorrente são preservados sem alterar a regra recorrente, e os snapshots dos aportes de metas permanecem no ledger enquanto o banco limpa `sourceIncomeId`. `GET /api/v1/finance/reports/overview` aceita os parâmetros opcionais `from` e `to` no formato `yyyy-MM`, com janela padrão de 6 meses terminando no mês atual em UTC.
 
 O parâmetro `month` é opcional. Quando omitido, resumo, tendência e orçamento usam o mês atual em UTC. A tendência termina no mês de referência e aceita de 2 a 12 meses consecutivos.
 
@@ -120,9 +128,9 @@ sem registrar payloads ou identificadores financeiros.
 
 ## Persistência
 
-O schema é controlado exclusivamente pelo Flyway. O Hibernate usa `ddl-auto: validate` e não cria ou modifica tabelas automaticamente.
+O schema é controlado exclusivamente pelo Flyway. O Hibernate usa `ddl-auto: validate` e não cria ou modifica tabelas automaticamente. Em produção, o serviço usa seu banco PostgreSQL `17` local e exclusivo no ZimaOS (Neon preservado apenas como reserva, custo zero).
 
-Migration atual:
+Migrations atuais:
 
 - `V1__create_finance_tables.sql`: tabelas `incomes` e `expenses`, constraints e índices.
 - `V2__scope_finance_data_by_user.sql`: isolamento das receitas e despesas pelo proprietário.
@@ -167,10 +175,11 @@ O Finance Service não publica uma porta no host nesse ambiente. As chamadas da 
 
 O [perfil de testes](src/test/resources/application-test.yml) usa H2 `2.4.240`
 em modo de compatibilidade PostgreSQL e executa as migrations Flyway de
-`src/main/resources/db/migration`, com validação do Hibernate. Isso não comprova
-execução contra PostgreSQL real, semântica de locks/concorrência desse banco,
-backup/restore ou entrega integrada via BFF. O build da imagem também executa
-`mvn clean verify`.
+`src/main/resources/db/migration`, com validação do Hibernate. Os testes
+automatizados com H2 não comprovam execução contra PostgreSQL `17` real (usado
+em produção no ZimaOS, com Neon preservado apenas como reserva), semântica de
+locks/concorrência desse banco, backup/restore ou entrega integrada via BFF. O
+build da imagem também executa `mvn clean verify`.
 
 ```powershell
 mvn --batch-mode --no-transfer-progress clean verify
@@ -198,8 +207,7 @@ implantá-la; publicação, implantação e migração de banco são operações
 
 O [Dockerfile](Dockerfile) atual verifica `/health` no healthcheck. Esse health
 global pode consultar o datasource; liveness/readiness não são prova de integridade
-do banco. A configuração desta branch não contém os ajustes de pool de PRs ainda
-não integrados. Use as [migrations versionadas](src/main/resources/db/migration)
+do banco. Use as [migrations versionadas](src/main/resources/db/migration)
 e um ensaio PostgreSQL separado para decisões de migração.
 
 ## Versões diretas
