@@ -2,6 +2,8 @@
 
 [English](README.md) | **Português (Brasil)**
 
+[![CI](https://github.com/Matheus22003/finance-control-finance-service/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Matheus22003/finance-control-finance-service/actions/workflows/ci.yml)
+
 Microserviço responsável pelo domínio financeiro pessoal: receitas, despesas, categorias, recorrências, orçamentos, metas, conversões atômicas, resumos mensais, projeções e relatórios históricos. Ele é consumido somente pelo BFF dentro da arquitetura do Finance Control.
 
 ## Posição na arquitetura
