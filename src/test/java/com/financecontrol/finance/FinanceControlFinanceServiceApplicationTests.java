@@ -842,6 +842,7 @@ class FinanceControlFinanceServiceApplicationTests {
         assertTrue(openApiResponse.body().contains("/api/v1/finance/summary"));
         assertTrue(openApiResponse.body().contains("/api/v1/finance/incomes"));
         assertTrue(openApiResponse.body().contains("/api/v1/finance/expenses"));
+        assertTrue(openApiResponse.body().contains("/api/v1/finance/imports"));
         assertTrue(openApiResponse.body().contains("/api/v1/finance/categories"));
         assertTrue(openApiResponse.body().contains("/api/v1/finance/goals"));
         assertTrue(openApiResponse.body().contains("/api/v1/finance/projections/cash-flow"));
