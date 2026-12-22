@@ -4,6 +4,7 @@ import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import com.financecontrol.finance.imports.ImportException;
 import com.financecontrol.finance.service.ResourceNotFoundException;
 import com.financecontrol.finance.service.DomainValidationException;
 import com.financecontrol.finance.observability.CorrelationIdFilter;
@@ -26,6 +27,16 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 @RestControllerAdvice
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class ApiExceptionHandler {
+
+    @ExceptionHandler(ImportException.class)
+    public ResponseEntity<ProblemDetail> handleImport(ImportException exception, HttpServletRequest request) {
+        var problem = createProblemDetail(exception.status(), "PDF import", exception.getMessage(), request);
+        problem.setProperty("code", exception.code());
+        if (!exception.itemIds().isEmpty()) {
+            problem.setProperty("itemIds", exception.itemIds());
+        }
+        return ResponseEntity.status(exception.status()).body(problem);
+    }
 
     @ExceptionHandler(DomainValidationException.class)
     public ResponseEntity<ProblemDetail> handleDomainValidation(

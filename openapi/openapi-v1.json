@@ -10,14 +10,8 @@
     "description" : "Current host"
   } ],
   "tags" : [ {
-    "name" : "Expenses",
-    "description" : "Expense management"
-  }, {
     "name" : "Financial goals",
     "description" : "Personal savings goals and progress"
-  }, {
-    "name" : "Finance",
-    "description" : "Personal finance summaries"
   }, {
     "name" : "Categories",
     "description" : "Available expense categories"
@@ -25,23 +19,32 @@
     "name" : "Cash-flow projections",
     "description" : "Forecasts based on recorded and recurring transactions"
   }, {
-    "name" : "Transactions",
-    "description" : "Income and expense conversion"
-  }, {
     "name" : "Financial goal contributions",
     "description" : "Immutable savings goal ledger"
   }, {
-    "name" : "Recurring transactions",
-    "description" : "Recurring income and expense management"
-  }, {
-    "name" : "Monthly budgets",
-    "description" : "Monthly expense limits by category"
+    "name" : "PDF imports",
+    "description" : "Review and confirm text PDF ledger imports"
   }, {
     "name" : "Internal",
     "description" : "Internal account data lifecycle"
   }, {
     "name" : "Finance reports",
     "description" : "Historical financial analysis by period"
+  }, {
+    "name" : "Expenses",
+    "description" : "Expense management"
+  }, {
+    "name" : "Finance",
+    "description" : "Personal finance summaries"
+  }, {
+    "name" : "Transactions",
+    "description" : "Income and expense conversion"
+  }, {
+    "name" : "Recurring transactions",
+    "description" : "Recurring income and expense management"
+  }, {
+    "name" : "Monthly budgets",
+    "description" : "Monthly expense limits by category"
   }, {
     "name" : "Incomes",
     "description" : "Income management"
@@ -236,6 +239,60 @@
           },
           "404" : {
             "description" : "Income not found"
+          }
+        }
+      }
+    },
+    "/api/v1/finance/imports/{id}/items/{itemId}" : {
+      "put" : {
+        "tags" : [ "PDF imports" ],
+        "summary" : "Edit an item and recalculate conflicts",
+        "operationId" : "EditFinancePdfImportItem",
+        "parameters" : [ {
+          "name" : "X-Finance-Control-User-Id",
+          "in" : "header",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "itemId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EditRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Draft"
+                }
+              }
+            }
           }
         }
       }
@@ -872,6 +929,157 @@
         }
       }
     },
+    "/api/v1/finance/imports" : {
+      "post" : {
+        "tags" : [ "PDF imports" ],
+        "summary" : "Read a BRL PDF and return an import draft",
+        "operationId" : "UploadFinancePdf",
+        "parameters" : [ {
+          "name" : "X-Finance-Control-User-Id",
+          "in" : "header",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "kind",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "STATEMENT", "CARD_BILL" ]
+          }
+        }, {
+          "name" : "periodEnd",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/pdf" : {
+              "schema" : {
+                "type" : "string",
+                "format" : "binary"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Review draft or completed import",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "413" : {
+            "description" : "PDF exceeds the byte limit",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Unsupported or unreadable PDF",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "Extraction worker busy",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Text extractor unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/imports/{id}/confirm" : {
+      "post" : {
+        "tags" : [ "PDF imports" ],
+        "summary" : "Confirm individual decisions and return a replay-safe receipt",
+        "operationId" : "ConfirmFinancePdfImport",
+        "parameters" : [ {
+          "name" : "X-Finance-Control-User-Id",
+          "in" : "header",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ConfirmRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Confirmation receipt",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Review changed or ledger busy",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/finance/goals" : {
       "get" : {
         "tags" : [ "Financial goals" ],
@@ -1427,6 +1635,42 @@
         }
       }
     },
+    "/api/v1/finance/imports/{id}" : {
+      "get" : {
+        "tags" : [ "PDF imports" ],
+        "summary" : "Get the current draft or confirmation receipt",
+        "operationId" : "GetFinancePdfImport",
+        "parameters" : [ {
+          "name" : "X-Finance-Control-User-Id",
+          "in" : "header",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Draft"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/finance/budgets" : {
       "get" : {
         "tags" : [ "Monthly budgets" ],
@@ -1655,6 +1899,165 @@
           },
           "goalAvailableAmount" : {
             "type" : "number"
+          }
+        }
+      },
+      "EditRequest" : {
+        "type" : "object",
+        "properties" : {
+          "reviewToken" : {
+            "type" : "string",
+            "maxLength" : 64,
+            "minLength" : 0
+          },
+          "entry" : {
+            "$ref" : "#/components/schemas/Entry"
+          }
+        },
+        "required" : [ "entry", "reviewToken" ]
+      },
+      "Entry" : {
+        "type" : "object",
+        "properties" : {
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "INCOME", "EXPENSE" ]
+          },
+          "transactionDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "description" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          },
+          "amountCents" : {
+            "type" : "integer",
+            "format" : "int64",
+            "maximum" : 999999999999,
+            "minimum" : 1
+          },
+          "category" : {
+            "type" : "string",
+            "maxLength" : 50,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "description", "kind", "transactionDate" ]
+      },
+      "Draft" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "documentKind" : {
+            "type" : "string",
+            "enum" : [ "STATEMENT", "CARD_BILL" ]
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "REVIEW", "CONFIRMED" ]
+          },
+          "expiresAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "unparsedRows" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ReviewItem"
+            }
+          },
+          "receipt" : {
+            "$ref" : "#/components/schemas/Receipt"
+          }
+        }
+      },
+      "Match" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "source" : {
+            "type" : "string",
+            "enum" : [ "EXISTING", "BATCH" ]
+          },
+          "reason" : {
+            "type" : "string",
+            "enum" : [ "SAME_DATE_AMOUNT_DESCRIPTION", "SAME_DATE_AND_AMOUNT", "NEAR_DATE_AMOUNT_DESCRIPTION" ]
+          },
+          "entry" : {
+            "$ref" : "#/components/schemas/Entry"
+          }
+        }
+      },
+      "Receipt" : {
+        "type" : "object",
+        "properties" : {
+          "confirmedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "saved" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SavedEntry"
+            }
+          },
+          "skippedCount" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "ReviewItem" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "entry" : {
+            "$ref" : "#/components/schemas/Entry"
+          },
+          "reviewToken" : {
+            "type" : "string"
+          },
+          "matchCount" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "matches" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Match"
+            }
+          }
+        }
+      },
+      "SavedEntry" : {
+        "type" : "object",
+        "properties" : {
+          "itemId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "transactionId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "INCOME", "EXPENSE" ]
           }
         }
       },
@@ -2014,14 +2417,47 @@
             "type" : "string",
             "format" : "date"
           },
-          "dateRangeValid" : {
+          "categoryCompatibleWithKind" : {
             "type" : "boolean"
           },
-          "categoryCompatibleWithKind" : {
+          "dateRangeValid" : {
             "type" : "boolean"
           }
         },
         "required" : [ "amount", "description", "frequency", "kind", "startDate" ]
+      },
+      "Choice" : {
+        "type" : "object",
+        "properties" : {
+          "itemId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "reviewToken" : {
+            "type" : "string",
+            "maxLength" : 64,
+            "minLength" : 0
+          },
+          "decision" : {
+            "type" : "string",
+            "enum" : [ "IMPORT", "SKIP" ]
+          }
+        },
+        "required" : [ "decision", "itemId", "reviewToken" ]
+      },
+      "ConfirmRequest" : {
+        "type" : "object",
+        "properties" : {
+          "choices" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Choice"
+            },
+            "maxItems" : 500,
+            "minItems" : 0
+          }
+        },
+        "required" : [ "choices" ]
       },
       "FinancialGoalContributionRequest" : {
         "type" : "object",

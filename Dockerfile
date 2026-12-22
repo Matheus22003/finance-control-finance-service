@@ -13,7 +13,9 @@ RUN --mount=type=cache,target=/root/.m2 \
 FROM eclipse-temurin:21.0.11_10-jre-alpine-3.23@sha256:3f08b13888f595cc49edabea7250ba69499ba25602b267da591720769400e08c AS final
 WORKDIR /app
 
-RUN addgroup -S finance && adduser -S finance -G finance
+RUN apk add --no-cache poppler-utils util-linux-misc \
+    && command -v prlimit \
+    && addgroup -S finance && adduser -S finance -G finance
 
 COPY --from=build --chown=finance:finance \
     /workspace/target/finance-control-finance-service.jar \
