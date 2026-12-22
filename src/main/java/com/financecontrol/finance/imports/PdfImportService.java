@@ -8,6 +8,7 @@ import com.financecontrol.finance.service.ExpenseService;
 import com.financecontrol.finance.service.IncomeService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -15,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -91,7 +93,10 @@ class PdfImportService {
         if (postgres) {
             try {
                 jdbc.execute("LOCK TABLE expenses, incomes IN SHARE ROW EXCLUSIVE MODE NOWAIT");
-            } catch (CannotAcquireLockException exception) {
+            } catch (DataAccessException exception) {
+                if (!lockUnavailable(exception)) {
+                    throw exception;
+                }
                 throw new ImportException(HttpStatus.CONFLICT, "LEDGER_BUSY",
                         "The ledger is being updated. Try again shortly.");
             }
@@ -123,6 +128,19 @@ class PdfImportService {
         store.update(draft, new Data(draft.data().kind(), draft.data().unparsedRows(), List.of(), receipt),
                 Instant.parse("9999-12-31T00:00:00Z"));
         return receipt;
+    }
+
+    // PostgreSQL reports LOCK ... NOWAIT as SQL state 55P03, which Spring may surface as an uncategorized DataAccessException.
+    private static boolean lockUnavailable(DataAccessException exception) {
+        if (exception instanceof CannotAcquireLockException) {
+            return true;
+        }
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SQLException sql && "55P03".equals(sql.getSQLState())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private SavedEntry save(UUID owner, ReviewItem item) {
