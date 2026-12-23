@@ -97,7 +97,7 @@ class PdfImportServiceTests {
     @Test
     void importsAMercadoPagoStylePdfEndToEndAndDeduplicatesTheReupload() throws IOException {
         var owner = UUID.randomUUID();
-        var text = extractMercadoPagoFixture();
+        var text = extractFixture("F12b-mercado-pago-rc4-vazio.pdf");
 
         var draft = imports.start(owner, DocumentKind.STATEMENT, null, text);
         assertThat(draft.unparsedRows()).isZero();
@@ -124,8 +124,32 @@ class PdfImportServiceTests {
         assertThat(count("expenses", owner)).isEqualTo(5);
     }
 
-    private static String extractMercadoPagoFixture() throws IOException {
-        var fixture = Path.of("src", "test", "resources", "pdf", "F12b-mercado-pago-rc4-vazio.pdf");
+    @Test
+    void importsTheRealValueAndBalanceLayoutWithoutSavingTheBalance() throws IOException {
+        var owner = UUID.randomUUID();
+        var text = extractFixture("F13b-mercado-pago-valor-saldo-rc4.pdf");
+
+        var draft = imports.start(owner, DocumentKind.STATEMENT, null, text);
+        assertThat(draft.unparsedRows()).isZero();
+        assertThat(draft.items()).hasSize(16);
+
+        var choices = draft.items().stream().map(item -> choose(item, Decision.IMPORT)).toList();
+        var receipt = imports.confirm(owner, draft.id(), new ConfirmRequest(choices));
+
+        assertThat(receipt.saved()).hasSize(16);
+        assertThat(receipt.skippedCount()).isZero();
+        // 16 movements, of which the debits become expenses and the credits become incomes.
+        assertThat(count("incomes", owner) + count("expenses", owner)).isEqualTo(16);
+
+        // The reupload replays the receipt instead of importing the same rows twice.
+        var repeated = imports.start(owner, DocumentKind.STATEMENT, null, text);
+        assertThat(repeated.id()).isEqualTo(draft.id());
+        assertThat(repeated.items()).isEmpty();
+        assertThat(count("incomes", owner) + count("expenses", owner)).isEqualTo(16);
+    }
+
+    private static String extractFixture(String name) throws IOException {
+        var fixture = Path.of("src", "test", "resources", "pdf", name);
         try (var input = Files.newInputStream(fixture)) {
             return new PdfTextExtractor().extract(input);
         }
