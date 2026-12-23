@@ -49,5 +49,6 @@ public class AccountDataService {
         financialGoalRepository.deleteByOwnerUserId(ownerUserId);
         categoryRepository.deleteByOwnerUserId(ownerUserId);
         jdbc.update("DELETE FROM finance_pdf_imports WHERE owner_user_id = ?", ownerUserId);
+        jdbc.update("DELETE FROM finance_idempotency_keys WHERE owner_user_id = ?", ownerUserId);
     }
 }

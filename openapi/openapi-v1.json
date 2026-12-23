@@ -161,6 +161,7 @@
       "put" : {
         "tags" : [ "Incomes" ],
         "summary" : "Update an income",
+        "description" : "Optional X-Expected-Updated-At header carrying the updatedAt value the client last read. If the income changed since then, nothing is written and the response is 409 with code STALE_VERSION and the current income in the current property. Without the header the update is unconditional, as before.",
         "operationId" : "update_1",
         "parameters" : [ {
           "name" : "X-Finance-Control-User-Id",
@@ -169,6 +170,15 @@
           "schema" : {
             "type" : "string",
             "format" : "uuid"
+          }
+        }, {
+          "name" : "X-Expected-Updated-At",
+          "in" : "header",
+          "description" : "updatedAt value the client last read, ISO-8601 with offset, for example 2026-07-31T12:00:00.123456Z or 2026-07-31T12:00:00.123456+00:00. A different current value returns 409 STALE_VERSION with the current income in current.",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
           }
         }, {
           "name" : "id",
@@ -191,7 +201,7 @@
         },
         "responses" : {
           "400" : {
-            "description" : "Invalid income",
+            "description" : "Invalid income or X-Expected-Updated-At header",
             "content" : {
               "application/json" : {
                 "schema" : {
@@ -209,12 +219,23 @@
                 }
               }
             }
+          },
+          "409" : {
+            "description" : "Income changed since the expected version (code STALE_VERSION); the problem body carries the current income in current",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
           }
         }
       },
       "delete" : {
         "tags" : [ "Incomes" ],
         "summary" : "Delete an income",
+        "description" : "Optional X-Expected-Updated-At header carrying the updatedAt value the client last read. If the income changed since then, nothing is deleted and the response is 409 with code STALE_VERSION and the current income in the current property. Without the header the delete is unconditional, as before.",
         "operationId" : "delete_1",
         "parameters" : [ {
           "name" : "X-Finance-Control-User-Id",
@@ -223,6 +244,15 @@
           "schema" : {
             "type" : "string",
             "format" : "uuid"
+          }
+        }, {
+          "name" : "X-Expected-Updated-At",
+          "in" : "header",
+          "description" : "updatedAt value the client last read, ISO-8601 with offset. A different current value returns 409 STALE_VERSION with the current income in current.",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
           }
         }, {
           "name" : "id",
@@ -239,6 +269,16 @@
           },
           "404" : {
             "description" : "Income not found"
+          },
+          "409" : {
+            "description" : "Income changed since the expected version (code STALE_VERSION); the problem body carries the current income in current",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
           }
         }
       }
@@ -445,6 +485,7 @@
       "put" : {
         "tags" : [ "Expenses" ],
         "summary" : "Update an expense",
+        "description" : "Optional X-Expected-Updated-At header carrying the updatedAt value the client last read. If the expense changed since then, nothing is written and the response is 409 with code STALE_VERSION and the current expense in the current property. Without the header the update is unconditional, as before.",
         "operationId" : "update_3",
         "parameters" : [ {
           "name" : "X-Finance-Control-User-Id",
@@ -453,6 +494,15 @@
           "schema" : {
             "type" : "string",
             "format" : "uuid"
+          }
+        }, {
+          "name" : "X-Expected-Updated-At",
+          "in" : "header",
+          "description" : "updatedAt value the client last read, ISO-8601 with offset, for example 2026-07-31T12:00:00.123456Z or 2026-07-31T12:00:00.123456+00:00. A different current value returns 409 STALE_VERSION with the current expense in current.",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
           }
         }, {
           "name" : "id",
@@ -475,7 +525,7 @@
         },
         "responses" : {
           "400" : {
-            "description" : "Invalid expense",
+            "description" : "Invalid expense or X-Expected-Updated-At header",
             "content" : {
               "application/json" : {
                 "schema" : {
@@ -493,12 +543,23 @@
                 }
               }
             }
+          },
+          "409" : {
+            "description" : "Expense changed since the expected version (code STALE_VERSION); the problem body carries the current expense in current",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
           }
         }
       },
       "delete" : {
         "tags" : [ "Expenses" ],
         "summary" : "Delete an expense",
+        "description" : "Optional X-Expected-Updated-At header carrying the updatedAt value the client last read. If the expense changed since then, nothing is deleted and the response is 409 with code STALE_VERSION and the current expense in the current property. Without the header the delete is unconditional, as before.",
         "operationId" : "delete_3",
         "parameters" : [ {
           "name" : "X-Finance-Control-User-Id",
@@ -507,6 +568,15 @@
           "schema" : {
             "type" : "string",
             "format" : "uuid"
+          }
+        }, {
+          "name" : "X-Expected-Updated-At",
+          "in" : "header",
+          "description" : "updatedAt value the client last read, ISO-8601 with offset. A different current value returns 409 STALE_VERSION with the current expense in current.",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
           }
         }, {
           "name" : "id",
@@ -523,6 +593,16 @@
           },
           "404" : {
             "description" : "Expense not found"
+          },
+          "409" : {
+            "description" : "Expense changed since the expected version (code STALE_VERSION); the problem body carries the current expense in current",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
           }
         }
       }
@@ -885,11 +965,21 @@
       "post" : {
         "tags" : [ "Incomes" ],
         "summary" : "Create an income",
+        "description" : "Optional Idempotency-Key (UUID generated by the client). A retry with the same key and the same body within 7 days returns 201 with the income created the first time and creates nothing; the same key with a different body returns 409 IDEMPOTENCY_KEY_REUSED. The response carries Idempotent-Replayed: true when it is a replay. Without the header the request behaves as before.",
         "operationId" : "create_1",
         "parameters" : [ {
           "name" : "X-Finance-Control-User-Id",
           "in" : "header",
           "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "Idempotency-Key",
+          "in" : "header",
+          "description" : "Client-generated UUID. Same key and same body: same income, created once. Same key with a different body: 409 IDEMPOTENCY_KEY_REUSED. Kept for 7 days.",
+          "required" : false,
           "schema" : {
             "type" : "string",
             "format" : "uuid"
@@ -907,7 +997,7 @@
         },
         "responses" : {
           "201" : {
-            "description" : "Income created",
+            "description" : "Income created, or the income already created for this Idempotency-Key",
             "content" : {
               "application/json" : {
                 "schema" : {
@@ -917,11 +1007,21 @@
             }
           },
           "400" : {
-            "description" : "Invalid income",
+            "description" : "Invalid income or Idempotency-Key",
             "content" : {
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/IncomeResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Idempotency-Key already used with a different request (code IDEMPOTENCY_KEY_REUSED)",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
                 }
               }
             }
@@ -1296,11 +1396,21 @@
       "post" : {
         "tags" : [ "Expenses" ],
         "summary" : "Create an expense",
+        "description" : "Optional Idempotency-Key (UUID generated by the client). A retry with the same key and the same body within 7 days returns 201 with the expense created the first time and creates nothing; the same key with a different body returns 409 IDEMPOTENCY_KEY_REUSED. The response carries Idempotent-Replayed: true when it is a replay. Without the header the request behaves as before.",
         "operationId" : "create_4",
         "parameters" : [ {
           "name" : "X-Finance-Control-User-Id",
           "in" : "header",
           "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "Idempotency-Key",
+          "in" : "header",
+          "description" : "Client-generated UUID. Same key and same body: same expense, created once. Same key with a different body: 409 IDEMPOTENCY_KEY_REUSED. Kept for 7 days.",
+          "required" : false,
           "schema" : {
             "type" : "string",
             "format" : "uuid"
@@ -1318,7 +1428,7 @@
         },
         "responses" : {
           "201" : {
-            "description" : "Expense created",
+            "description" : "Expense created, or the expense already created for this Idempotency-Key",
             "content" : {
               "application/json" : {
                 "schema" : {
@@ -1328,11 +1438,21 @@
             }
           },
           "400" : {
-            "description" : "Invalid expense",
+            "description" : "Invalid expense or Idempotency-Key",
             "content" : {
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ExpenseResponse"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Idempotency-Key already used with a different request (code IDEMPOTENCY_KEY_REUSED)",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
                 }
               }
             }
@@ -1865,6 +1985,33 @@
         },
         "required" : [ "amount", "description", "transactionDate" ]
       },
+      "ProblemDetail" : {
+        "type" : "object",
+        "properties" : {
+          "type" : {
+            "type" : "string",
+            "format" : "uri"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "detail" : {
+            "type" : "string"
+          },
+          "instance" : {
+            "type" : "string",
+            "format" : "uri"
+          },
+          "properties" : {
+            "type" : "object",
+            "additionalProperties" : { }
+          }
+        }
+      },
       "IncomeResponse" : {
         "type" : "object",
         "properties" : {
@@ -2310,33 +2457,6 @@
         },
         "required" : [ "amount", "category", "description", "sourceType", "targetType", "transactionDate" ]
       },
-      "ProblemDetail" : {
-        "type" : "object",
-        "properties" : {
-          "type" : {
-            "type" : "string",
-            "format" : "uri"
-          },
-          "title" : {
-            "type" : "string"
-          },
-          "status" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "detail" : {
-            "type" : "string"
-          },
-          "instance" : {
-            "type" : "string",
-            "format" : "uri"
-          },
-          "properties" : {
-            "type" : "object",
-            "additionalProperties" : { }
-          }
-        }
-      },
       "TransactionConversionResponse" : {
         "type" : "object",
         "properties" : {
@@ -2417,10 +2537,10 @@
             "type" : "string",
             "format" : "date"
           },
-          "categoryCompatibleWithKind" : {
+          "dateRangeValid" : {
             "type" : "boolean"
           },
-          "dateRangeValid" : {
+          "categoryCompatibleWithKind" : {
             "type" : "boolean"
           }
         },

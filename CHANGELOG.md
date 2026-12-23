@@ -4,6 +4,7 @@
 
 ### Added
 
+- idempotência de criação e controle de concorrência no ledger: os `POST` de despesas e receitas aceitam o cabeçalho opcional ``Idempotency-Key`` (UUID do cliente; reenvio igual devolve o mesmo lançamento e ``Idempotent-Replayed: true``; chave com corpo diferente devolve ``409 IDEMPOTENCY_KEY_REUSED``; validade de 7 dias); `PUT` e `DELETE` aceitam ``X-Expected-Updated-At`` e devolvem ``409 STALE_VERSION`` com o estado atual em ``current`` quando o lançamento mudou; ``updatedAt`` gravado com precisão de microssegundos.
 - publicação versionada de imagem Docker multiarch no GHCR, com SBOM e proveniência.
 - importação de extratos no layout do Mercado Pago, com a direção (Entrada/Saída) escrita depois do valor.
 - importação de extratos de conta com as colunas Valor e Saldo, que o Itaú usa para listar receitas sem sinal.
