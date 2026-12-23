@@ -123,6 +123,52 @@ class StatementParserTests {
     }
 
     @Test
+    void importsCreditsAndDebitsFromAStatementWithValueAndBalanceColumns() {
+        // Itau style statement: each day opens with a dated line carrying the closing balance in the
+        // Saldo column, then the day's movements in the Valor column. Credits carry no sign.
+        // Before this rule only the signed debits were imported, so every income was lost.
+        var parsed = StatementParser.parse("""
+                Data          Lancamentos              Descricao                    Valor (R$)       Saldo (R$)
+                -----------------------------------------------------------------------------------------
+                18/12/2026                                                                      14.001,10
+                18/12/2026    PIX ENVIADO               MATHEUS EXEMPLO                  -2.260,00
+                18/12/2026    SALARIO                   BARUERI                           2.262,46
+                17/12/2026                                                                      13.998,64
+                17/12/2026    PIX RECEBIDO              ARTHUR EXEMPLO                       80,00
+                17/12/2026    PIX ENVIADO               CICLANO EXEMPLO                    -130,00
+                """, DocumentKind.STATEMENT, null);
+
+        // The three dated lines without a description are the day's closing balance, not movements.
+        assertThat(parsed.unparsedRows()).isZero();
+        assertThat(parsed.entries()).hasSize(4);
+        assertThat(parsed.entries()).extracting(entry -> entry.kind())
+                .containsExactly(TransactionKind.EXPENSE, TransactionKind.INCOME,
+                        TransactionKind.INCOME, TransactionKind.EXPENSE);
+        assertThat(parsed.entries().get(1).amountCents()).isEqualTo(226246);
+        assertThat(parsed.entries().get(1).description()).isEqualTo("SALARIO BARUERI");
+        assertThat(parsed.entries().get(2).amountCents()).isEqualTo(8000);
+        assertThat(parsed.entries().get(2).kind()).isEqualTo(TransactionKind.INCOME);
+
+        // No closing balance may ever be imported as a movement.
+        assertThat(parsed.entries()).noneMatch(entry ->
+                entry.amountCents() == 1400110 || entry.amountCents() == 1399864);
+    }
+
+    @Test
+    void keepsBalanceLinesOutWhenTheStatementHasNoDescriptionInThem() {
+        var parsed = StatementParser.parse("""
+                Data          Lancamentos        Descricao          Valor (R$)       Saldo (R$)
+                --------------------------------------------------------------------------
+                16/12/2026                                                       14.048,64
+                16/12/2026    ENTRADA            COR RENDIMENTO EXEMPLO11           8,93
+                """, DocumentKind.STATEMENT, null);
+        assertThat(parsed.entries()).hasSize(1);
+        assertThat(parsed.entries().getFirst().amountCents()).isEqualTo(893);
+        assertThat(parsed.entries().getFirst().kind()).isEqualTo(TransactionKind.INCOME);
+        assertThat(parsed.entries().getFirst().description()).isEqualTo("ENTRADA COR RENDIMENTO EXEMPLO11");
+    }
+
+    @Test
     void stillReadsCardBillRowsWithMarksAfterTheParserChange() {
         // A card bill keeps its own shape: a single amount and the debt direction implied by the document.
         var parsed = StatementParser.parse("""

@@ -22,6 +22,16 @@ O `F13` reproduz o formato que o arquivo de teste do Mercado Pago usa: cada linh
 transação (negativo nas saídas) e o saldo corrente. O valor importado é sempre o da transação; a
 coluna de saldo é ignorada. Descrições longas aparecem em linhas acima e abaixo da linha da data.
 
+## Extrato de conta com colunas Valor e Saldo
+
+| Arquivo | O que representa | Resultado esperado |
+|---|---|---|
+| `F14-itau-valor-saldo-com-receitas.pdf` | extrato de conta: cada dia abre com uma linha datada que traz só o saldo de fechamento na coluna Saldo, seguida dos movimentos do dia na coluna Valor; despesa tem sinal negativo e receita vem sem sinal | importa 6 itens, sendo 3 receitas e 3 despesas, e nenhum saldo |
+
+Nesse layout a linha sem descrição é o saldo de fechamento do dia, não um movimento. Antes da regra
+de coluna, o parser descartava todas as linhas sem sinal, ou seja, perdia todas as receitas. Os
+saldos de `F14` fecham: cada fechamento menos o anterior é exatamente a soma dos movimentos do dia.
+
 ## Como regerar
 
 ```bash

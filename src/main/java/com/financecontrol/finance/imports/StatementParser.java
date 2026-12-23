@@ -37,6 +37,7 @@ final class StatementParser {
             "(?<![0-9.,])([-+−])?\\s*(?:R\\$\\s*)?([-+−])?\\s*(" + MONEY + ")(?![0-9,])");
     // A statement declaring both columns prints the transaction value and the balance side by side.
     private static final Pattern BALANCE_COLUMN = Pattern.compile("(?iu)valor[^\\n]*\\bsaldo\\b");
+    private static final Pattern SALDO_WORD = Pattern.compile("(?iu)\\bsaldo\\b");
     private static final Pattern EXTRA_AMOUNT = Pattern.compile("(?<![0-9])" + MONEY + "(?![0-9])");
     // Operation identifiers are long digit runs that would only make the description unreadable.
     private static final Pattern OPERATION_ID = Pattern.compile("(?<![0-9])[0-9]{6,}(?![0-9])");
@@ -89,15 +90,17 @@ final class StatementParser {
         var indexes = new ArrayList<Integer>();
         var records = new ArrayList<Record>();
         var failed = new ArrayList<Boolean>();
+        int saldoColumn = -1;
         for (int index = 0; index < lines.size(); index++) {
             if (!DATE.matcher(lines.get(index).text()).matches()) {
+                saldoColumn = saldoColumn(lines.get(index).text(), saldoColumn);
                 continue;
             }
             indexes.add(index);
             Record record = null;
             boolean unreadable = false;
             try {
-                record = header(lines.get(index).text(), kind, periodEnd, balanceLayout);
+                record = header(lines.get(index).text(), kind, periodEnd, balanceLayout, saldoColumn);
             } catch (DateTimeException | ArithmeticException exception) {
                 unreadable = true;
             }
@@ -186,7 +189,8 @@ final class StatementParser {
     }
 
     /** Reads date, amount and direction of a dated row. Returns null for rows that are only summaries. */
-    private static Record header(String text, DocumentKind kind, LocalDate periodEnd, boolean balanceLayout) {
+    private static Record header(String text, DocumentKind kind, LocalDate periodEnd, boolean balanceLayout,
+                                 int saldoColumn) {
         var date = DATE.matcher(text);
         if (!date.matches()) {
             return null;
@@ -206,6 +210,10 @@ final class StatementParser {
                 return null;
             }
             direction = signed(money.sign());
+        } else if (saldoColumn >= 0 && spans.size() == 1 && isSaldoOnly(text, payload, spans.getFirst(), saldoColumn)) {
+            // A row with no text of its own whose only amount sits in the balance column is the day's
+            // closing balance, not a movement. The Itau statement prints one per day.
+            return null;
         } else {
             var amount = AMOUNT.matcher(payload);
             if (!amount.find()) {
@@ -214,11 +222,34 @@ final class StatementParser {
             money = new Money(amount.start(), amount.end(),
                     amount.group(1) != null ? amount.group(1) : amount.group(2), amount.group(3));
             direction = direction(kind, amount.group(1), amount.group(2), amount.group(4), payload);
+            if (direction == null && saldoColumn >= 0) {
+                // The statement prints a Valor and a Saldo column, so a plain amount in the value column
+                // is a credit and a minus makes it a debit, exactly as in the two column layout.
+                direction = signed(money.sign());
+            }
         }
 
         var record = new Record(money, direction, date(date.group(1), date.group(2), date.group(3), periodEnd));
         record.own = clean(payload.substring(0, money.start()));
         return record;
+    }
+
+    /** Column of the word {@code saldo} in a statement header, kept from the previous page when absent. */
+    private static int saldoColumn(String text, int previous) {
+        if (!BALANCE_COLUMN.matcher(text).find()) {
+            return previous;
+        }
+        var word = SALDO_WORD.matcher(text);
+        return word.find() ? word.start() : previous;
+    }
+
+    /** True when the row has no description of its own and its amount ends in the balance column. */
+    private static boolean isSaldoOnly(String text, String payload, Money money, int saldoColumn) {
+        if (!clean(payload.substring(0, money.start())).isEmpty()) {
+            return false;
+        }
+        int end = text.length() - payload.length() + money.end();
+        return end >= saldoColumn;
     }
 
     private static boolean candidate(Line line) {

@@ -86,6 +86,22 @@ class PdfTextExtractorTests {
                 assertThat(entry.description()).doesNotContain("1000000").hasSizeLessThan(60));
     }
 
+    @Test
+    void importsTheItauStyleStatementWithItsCreditsAndIgnoresTheDailyBalance() throws IOException {
+        var parsed = StatementParser.parse(extract(fixture("F14-itau-valor-saldo-com-receitas.pdf")),
+                DocumentKind.STATEMENT, null);
+
+        assertThat(parsed.unparsedRows()).isZero();
+        assertThat(parsed.entries()).hasSize(6);
+        assertThat(parsed.entries()).filteredOn(entry -> entry.kind() == TransactionKind.INCOME)
+                .hasSize(3);
+        assertThat(parsed.entries()).filteredOn(entry -> entry.kind() == TransactionKind.EXPENSE)
+                .hasSize(3);
+        // The three daily closing balances stay out of the ledger.
+        assertThat(parsed.entries()).noneMatch(entry ->
+                entry.amountCents() == 1400110 || entry.amountCents() == 1399864);
+    }
+
     private String extract(byte[] pdf) throws IOException {
         try (var input = new java.io.ByteArrayInputStream(pdf)) {
             return extractor.extract(input);

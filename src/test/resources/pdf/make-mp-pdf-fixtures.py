@@ -54,8 +54,22 @@ BALANCE = [
     ("21-12-2026", "", ["Pagamento com Pix"], ["PAGUEFY EXEMPLO LTDA"], "-45,60", "2.634,84"),
 ]
 
-HEADER = [
-    "Mercado Pago",
+# Extrato de conta no layout do Itau: cada dia abre com uma linha datada que traz o saldo de
+# fechamento na coluna Saldo, seguida dos movimentos do dia na coluna Valor. Despesa tem sinal
+# negativo e receita vem sem sinal. A descricao pode cair na linha de baixo.
+ITAU = [
+    ("18/12/2026", None, "14.001,10"),
+    ("18/12/2026", "PIX ENVIADO|MATHEUS EXEMPLO|SIMOES", "-2.260,00"),
+    ("18/12/2026", "SALARIO|BARUERI", "2.262,46"),
+    ("17/12/2026", None, "13.998,64"),
+    ("17/12/2026", "PIX RECEBIDO|ARTHUR EXEMPLO", "80,00"),
+    ("17/12/2026", "PIX ENVIADO|CICLANO EXEMPLO", "-130,00"),
+    ("16/12/2026", None, "14.048,64"),
+    ("16/12/2026", "ENTRADA|COR RENDIMENTO EXEMPLO11", "8,93"),
+    ("16/12/2026", "PAGAMENTO DE BOLETO|ENERGIA EXEMPLO SA", "-184,90"),
+]
+
+HEADER = [    "Mercado Pago",
     "Extrato da conta - dados ficticios de teste",
     "Periodo: 01/12/2026 a 21/12/2026",
     "Titular: TITULAR EXEMPLO (documento ficticio)",
@@ -129,6 +143,38 @@ def draw_balance(path: Path) -> None:
     pdf.save()
 
 
+def draw_itau(path: Path) -> None:
+    """Layout de conta com colunas Valor e Saldo e uma linha de saldo no comeco de cada dia."""
+    pdf = canvas.Canvas(str(path), pagesize=A4)
+    width, height = A4
+    y = height - 55
+
+    def line(text: str, dy: int = 14) -> None:
+        nonlocal y
+        if y < 55:
+            pdf.showPage()
+            y = height - 55
+        pdf.setFont("Courier", 9)
+        pdf.drawString(45, y, text)
+        y -= dy
+
+    line("BANCO EXEMPLO S.A. - extrato ficticio de teste")
+    line("Conta: 00000-0  Periodo: 01/12/2026 a 21/12/2026")
+    line("")
+    line(f"{'Data':<14}{'Lancamentos':<24}{'Descricao':<28}{'Valor (R$)':>18}{'Saldo (R$)':>22}")
+    line("-" * 100)
+    for date, description, amount in ITAU:
+        if description is None:
+            line(f"{date:<84}{amount:>18}")
+            continue
+        parts = description.split("|")
+        line(f"{date:<14}{parts[0]:<24}{(parts[1] if len(parts) > 1 else ''):<28}{amount:>18}")
+        for extra in parts[2:]:
+            line(f"{'':<38}{extra}")
+    line("-" * 100)
+    pdf.save()
+
+
 def encrypt(source: Path, target: Path, user_password: str) -> None:
     writer = PdfWriter(clone_from=PdfReader(str(source)))
     # RC4 128 (algoritmo Rev 3): o mesmo esquema do extrato real do Mercado Pago.
@@ -153,6 +199,8 @@ def main() -> int:
     balance = out / "F13-mercado-pago-valor-saldo.pdf"
     draw_balance(balance)
     encrypt(balance, out / "F13b-mercado-pago-valor-saldo-rc4.pdf", "")
+
+    draw_itau(out / "F14-itau-valor-saldo-com-receitas.pdf")
 
     for file in sorted(out.glob("F1*.pdf")):
         print(f"{file.name}: {file.stat().st_size} bytes")
