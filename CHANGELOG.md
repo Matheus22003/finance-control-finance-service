@@ -5,6 +5,13 @@
 ### Added
 
 - publicação versionada de imagem Docker multiarch no GHCR, com SBOM e proveniência.
+- importação de extratos no layout do Mercado Pago, com a direção (Entrada/Saída) escrita depois do valor.
+
+### Fixed
+
+- PDFs de extrato protegidos apenas por criptografia RC4 com senha de usuário vazia passam a ser aceitos.
+- PDF realmente protegido por senha devolve `PDF_PASSWORD_REQUIRED` com instrução de como resolver, em vez de "arquivo ilegível".
+- o estágio de build da imagem instala o poppler, para os testes de extração rodarem no CI.
 
 ## [0.1.0] - 2026-08-13
 

@@ -1,0 +1,2 @@
+# PDF fixtures are binary: never normalize their line endings.
+*.pdf -text

@@ -17,8 +17,12 @@ final class StatementParser {
     private static final Pattern DATE = Pattern.compile("^([0-9]{1,2})/([0-9]{1,2})(?:/([0-9]{4}))?(?=\\s)\\s+(.+)$");
     private static final String MONEY = "(?:[0-9]{1,3}(?:\\.[0-9]{3})+|[0-9]+),[0-9]{2}";
     private static final Pattern AMOUNT = Pattern.compile(
-            "(?<!\\S)([-+−])?\\s*(?:R\\$\\s*)?([-+−])?\\s*(" + MONEY + ")\\s*([CD+−-])?$");
+            "(?<!\\S)([-+−])?\\s*(?:R\\$\\s*)?([-+−])?\\s*(" + MONEY + ")\\s*([CD+−-])?"
+                    + "(?:\\s+(?iu:entrada|cr[eé]dito|recebido|sa[ií]da|d[eé]bito|enviado|pagamento))?\\s*$");
     private static final Pattern EXTRA_AMOUNT = Pattern.compile("(?<![0-9])" + MONEY + "(?![0-9])");
+    // Mercado Pago statements label the direction in words after the amount instead of a C/D mark.
+    private static final Pattern DIRECTION_WORD = Pattern.compile(
+            "(?iu)\\b(entrada|cr[eé]dito|recebido|sa[ií]da|d[eé]bito|enviado|pagamento)\\b\\s*$");
     private static final Pattern SUMMARY = Pattern.compile(
             "(?iu)^(?:saldo|totais?|subtotal|limite|pagamento (?:da )?fatura)(?:\\b|$)");
 
@@ -53,7 +57,7 @@ final class StatementParser {
                     unparsed++;
                     continue;
                 }
-                var direction = direction(kind, amount.group(1), amount.group(2), amount.group(4));
+                var direction = direction(kind, amount.group(1), amount.group(2), amount.group(4), payload);
                 long cents = new BigDecimal(amount.group(3).replace(".", "").replace(',', '.'))
                         .movePointRight(2).longValueExact();
                 var transactionDate = date(date.group(1), date.group(2), date.group(3), periodEnd);
@@ -94,7 +98,8 @@ final class StatementParser {
         return date;
     }
 
-    private static TransactionKind direction(DocumentKind kind, String prefix, String inner, String suffix) {
+    private static TransactionKind direction(DocumentKind kind, String prefix, String inner, String suffix,
+                                             String payload) {
         var sign = "";
         for (String mark : new String[]{prefix, inner, suffix}) {
             if (mark != null) {
@@ -102,6 +107,16 @@ final class StatementParser {
                     return null;
                 }
                 sign = mark.toUpperCase(Locale.ROOT);
+            }
+        }
+        if (sign.isEmpty()) {
+            var word = DIRECTION_WORD.matcher(payload);
+            if (word.find()) {
+                return switch (word.group(1).toLowerCase(Locale.ROOT)) {
+                    case "entrada", "crédito", "credito", "recebido" -> TransactionKind.INCOME;
+                    case "saída", "saida", "débito", "debito", "enviado", "pagamento" -> TransactionKind.EXPENSE;
+                    default -> null;
+                };
             }
         }
         return switch (sign) {

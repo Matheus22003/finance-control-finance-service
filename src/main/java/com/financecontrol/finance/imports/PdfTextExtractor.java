@@ -18,6 +18,8 @@ final class PdfTextExtractor {
     private static final int MAX_TEXT_BYTES = 512 * 1024;
     private static final Duration TIMEOUT = Duration.ofSeconds(3);
     private static final byte[] HEADER = "%PDF-".getBytes(StandardCharsets.US_ASCII);
+    private static final java.util.regex.Pattern STRUCTURE =
+            java.util.regex.Pattern.compile("(?m)^(?:Pages|Encrypted):\\s+\\S");
     private final Semaphore workers = new Semaphore(1);
 
     String extract(InputStream input) throws IOException {
@@ -43,10 +45,15 @@ final class PdfTextExtractor {
 
         long deadline = System.nanoTime() + TIMEOUT.toNanos();
         var info = run(file, deadline, "pdfinfo", "-");
-        if (!info.matches("(?s).*\\nEncrypted:\\s+no\\s*\\R.*")) {
+        // A PDF with a real user password makes poppler refuse to open it. Encryption with an empty
+        // user password (common in bank and payment statements) opens normally and must be accepted.
+        if (info.exitCode() != 0) {
+            throw info.mentionsPassword() ? passwordRequired() : unreadable();
+        }
+        if (!STRUCTURE.matcher(info.text()).find()) {
             throw unreadable();
         }
-        var pageCount = java.util.regex.Pattern.compile("(?m)^Pages:\\s+([0-9]{1,9})\\s*$").matcher(info);
+        var pageCount = java.util.regex.Pattern.compile("(?m)^Pages:\\s+([0-9]{1,9})\\s*$").matcher(info.text());
         if (!pageCount.find()) {
             throw unreadable();
         }
@@ -54,10 +61,10 @@ final class PdfTextExtractor {
             throw new ImportException(HttpStatus.UNPROCESSABLE_ENTITY, "PDF_TOO_MANY_PAGES",
                     "The PDF exceeds 20 pages.");
         }
-        return run(file, deadline, "pdftotext", "-layout", "-enc", "UTF-8", "-", "-");
+        return run(file, deadline, "pdftotext", "-layout", "-enc", "UTF-8", "-", "-").text();
     }
 
-    private String run(byte[] file, long deadline, String... command) {
+    private Output run(byte[] file, long deadline, String... command) {
         List<String> args = new ArrayList<>();
         if (java.io.File.separatorChar == '/') {
             args.addAll(List.of("prlimit", "--as=536870912", "--cpu=3", "--"));
@@ -66,7 +73,7 @@ final class PdfTextExtractor {
 
         Process process;
         try {
-            var builder = new ProcessBuilder(args).redirectError(ProcessBuilder.Redirect.DISCARD);
+            var builder = new ProcessBuilder(args);
             if (java.io.File.separatorChar == '/') {
                 builder.environment().clear();
                 builder.environment().put("PATH", "/usr/bin:/bin");
@@ -87,13 +94,17 @@ final class PdfTextExtractor {
                     return null;
                 });
                 var reader = executor.submit(() -> process.getInputStream().readNBytes(MAX_TEXT_BYTES + 1));
+                // stderr is small and only used to tell a locked PDF apart from a damaged one.
+                var errors = executor.submit(() -> new String(process.getErrorStream().readNBytes(8 * 1024),
+                        StandardCharsets.UTF_8));
                 var result = reader.get(remaining(deadline), TimeUnit.NANOSECONDS);
-                if (result.length > MAX_TEXT_BYTES || !process.waitFor(remaining(deadline), TimeUnit.NANOSECONDS)
-                        || process.exitValue() != 0) {
+                if (result.length > MAX_TEXT_BYTES || !process.waitFor(remaining(deadline), TimeUnit.NANOSECONDS)) {
                     throw unreadable();
                 }
                 writer.get(remaining(deadline), TimeUnit.NANOSECONDS);
-                return new String(result, StandardCharsets.UTF_8);
+                var message = errors.get(remaining(deadline), TimeUnit.NANOSECONDS);
+                int exitCode = process.exitValue();
+                return new Output(exitCode, exitCode == 0 ? new String(result, StandardCharsets.UTF_8) : "", message);
             } catch (ExecutionException | TimeoutException exception) {
                 throw unreadable();
             } catch (InterruptedException exception) {
@@ -112,5 +123,19 @@ final class PdfTextExtractor {
     private static ImportException unreadable() {
         return new ImportException(HttpStatus.UNPROCESSABLE_ENTITY, "PDF_UNREADABLE",
                 "The PDF could not be read. Use a text PDF without a password.");
+    }
+
+    // Actionable on purpose: the person needs to know a password protects the file, not that the app is broken.
+    private static ImportException passwordRequired() {
+        return new ImportException(HttpStatus.UNPROCESSABLE_ENTITY, "PDF_PASSWORD_REQUIRED",
+                "This PDF is locked with a password. Remove the password or download the statement "
+                        + "again without protection, then upload it once more.");
+    }
+
+    private record Output(int exitCode, String text, String errors) {
+        boolean mentionsPassword() {
+            var message = errors.toLowerCase(java.util.Locale.ROOT);
+            return message.contains("password") || message.contains("encrypted");
+        }
     }
 }

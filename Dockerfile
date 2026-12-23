@@ -3,6 +3,9 @@
 FROM maven:3.9.12-eclipse-temurin-21-alpine@sha256:8b2f036477a5bc9fbeb16cfb7301c484d7fff727b1c4907301ac665526bd7a8e AS build
 WORKDIR /workspace
 
+# The PDF import tests run the real poppler binaries, so the build stage needs them too.
+RUN apk add --no-cache poppler-utils util-linux-misc
+
 COPY pom.xml ./
 COPY openapi ./openapi
 COPY src ./src

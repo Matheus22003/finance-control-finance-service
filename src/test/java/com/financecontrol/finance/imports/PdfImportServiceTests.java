@@ -1,6 +1,7 @@
 package com.financecontrol.finance.imports;
 
 import com.financecontrol.finance.contract.income.IncomeRequest;
+import com.financecontrol.finance.domain.TransactionKind;
 import com.financecontrol.finance.service.IncomeService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -8,7 +9,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -88,6 +92,43 @@ class PdfImportServiceTests {
                         current.entry().transactionDate(), "Outro movimento", 750L, null)));
         assertThat(changed.items().getFirst().matches()).isEmpty();
         assertThat(changed.items().getFirst().reviewToken()).isNotEqualTo(current.reviewToken());
+    }
+
+    @Test
+    void importsAMercadoPagoStylePdfEndToEndAndDeduplicatesTheReupload() throws IOException {
+        var owner = UUID.randomUUID();
+        var text = extractMercadoPagoFixture();
+
+        var draft = imports.start(owner, DocumentKind.STATEMENT, null, text);
+        assertThat(draft.unparsedRows()).isZero();
+        assertThat(draft.items()).hasSize(8);
+        assertThat(draft.items()).extracting(item -> item.entry().kind())
+                .contains(TransactionKind.INCOME, TransactionKind.EXPENSE);
+
+        var choices = draft.items().stream()
+                .map(item -> choose(item, Decision.IMPORT))
+                .toList();
+        var receipt = imports.confirm(owner, draft.id(), new ConfirmRequest(choices));
+
+        assertThat(receipt.saved()).hasSize(8);
+        assertThat(receipt.skippedCount()).isZero();
+        assertThat(count("incomes", owner)).isEqualTo(3);
+        assertThat(count("expenses", owner)).isEqualTo(5);
+
+        // Uploading the very same statement again must replay the receipt and not duplicate rows.
+        var repeated = imports.start(owner, DocumentKind.STATEMENT, null, text);
+        assertThat(repeated.id()).isEqualTo(draft.id());
+        assertThat(repeated.receipt()).isEqualTo(receipt);
+        assertThat(repeated.items()).isEmpty();
+        assertThat(count("incomes", owner)).isEqualTo(3);
+        assertThat(count("expenses", owner)).isEqualTo(5);
+    }
+
+    private static String extractMercadoPagoFixture() throws IOException {
+        var fixture = Path.of("src", "test", "resources", "pdf", "F12b-mercado-pago-rc4-vazio.pdf");
+        try (var input = Files.newInputStream(fixture)) {
+            return new PdfTextExtractor().extract(input);
+        }
     }
 
     private long count(String table, UUID owner) {
