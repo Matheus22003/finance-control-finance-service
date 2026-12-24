@@ -2,6 +2,7 @@ package com.financecontrol.finance.domain;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.time.LocalDate;
 import java.util.UUID;
 
@@ -81,14 +82,15 @@ public class Income {
 
     @PrePersist
     void onCreate() {
-        var now = Instant.now();
+        // Microseconds: the precision PostgreSQL keeps, so the API never prints a version it cannot compare.
+        var now = Instant.now().truncatedTo(ChronoUnit.MICROS);
         createdAt = now;
         updatedAt = now;
     }
 
     @PreUpdate
     void onUpdate() {
-        updatedAt = Instant.now();
+        updatedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
     }
 
     public UUID getId() {

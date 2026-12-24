@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import com.financecontrol.finance.imports.ImportException;
+import com.financecontrol.finance.service.ConflictException;
 import com.financecontrol.finance.service.ResourceNotFoundException;
 import com.financecontrol.finance.service.DomainValidationException;
 import com.financecontrol.finance.observability.CorrelationIdFilter;
@@ -36,6 +37,16 @@ public class ApiExceptionHandler {
             problem.setProperty("itemIds", exception.itemIds());
         }
         return ResponseEntity.status(exception.status()).body(problem);
+    }
+
+    @ExceptionHandler(ConflictException.class)
+    public ResponseEntity<ProblemDetail> handleConflict(ConflictException exception, HttpServletRequest request) {
+        var problem = createProblemDetail(HttpStatus.CONFLICT, exception.title(), exception.getMessage(), request);
+        problem.setProperty("code", exception.code());
+        if (exception.current() != null) {
+            problem.setProperty("current", exception.current());
+        }
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
     }
 
     @ExceptionHandler(DomainValidationException.class)
