@@ -172,7 +172,7 @@ public class IncomeService {
 
     @Transactional
     public void delete(UUID ownerUserId, UUID id, Instant expectedUpdatedAt) {
-        var income = findEntity(ownerUserId, id);
+        var income = findEntityForUpdate(ownerUserId, id);
         ExpectedVersion.requireCurrent("Income", expectedUpdatedAt, income.getUpdatedAt(),
                 IncomeResponse.from(income, allocatedAmount(ownerUserId, id)));
         incomeRepository.delete(income);

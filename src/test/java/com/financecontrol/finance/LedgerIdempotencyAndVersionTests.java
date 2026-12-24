@@ -9,6 +9,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.sql.DriverManager;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -23,11 +24,14 @@ import com.financecontrol.finance.repository.RecurringTransactionRepository;
 import com.financecontrol.finance.service.IdempotencyCleanup;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -39,6 +43,19 @@ class LedgerIdempotencyAndVersionTests {
     private static final String INCOMES = "/api/v1/finance/incomes";
     private static final String USER = "7f805b46-0b56-4a5d-86eb-d4f53c92db93";
     private static final String OTHER_USER = "0b5e8f8e-2d1c-4a5f-9a3e-5c6f7a8b9c0d";
+
+    // Same contract as PdfImportServicePostgresLockTests: with FC_TEST_PG_URL the whole class runs against
+    // a real PostgreSQL; without it the default H2 (PostgreSQL mode) profile from application-test.yml stays.
+    @DynamicPropertySource
+    static void postgres(DynamicPropertyRegistry registry) {
+        var url = System.getenv("FC_TEST_PG_URL");
+        if (url != null && !url.isBlank()) {
+            registry.add("spring.datasource.url", () -> url);
+            registry.add("spring.datasource.username", () -> System.getenv("FC_TEST_PG_USER"));
+            registry.add("spring.datasource.password", () -> System.getenv("FC_TEST_PG_PASSWORD"));
+            registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
+        }
+    }
 
     private final HttpClient httpClient = HttpClient.newBuilder()
             .followRedirects(HttpClient.Redirect.ALWAYS)
@@ -265,15 +282,41 @@ class LedgerIdempotencyAndVersionTests {
         assertEquals(1, expenseRepository.count(), "only one row may be written");
         var firstId = extractId(responses.getFirst().body());
         for (var response : responses) {
-            assertTrue(response.statusCode() == 201 || response.statusCode() == 409,
-                    response.statusCode() + " " + response.body());
-            if (response.statusCode() == 201) {
-                assertEquals(firstId, extractId(response.body()));
-            } else {
-                assertProblem(response, "IDEMPOTENCY_IN_PROGRESS");
-            }
+            assertEquals(201, response.statusCode(), response.body());
+            assertEquals(firstId, extractId(response.body()), "every concurrent attempt receives the created expense");
         }
-        assertTrue(responses.stream().anyMatch(response -> response.statusCode() == 201));
+        assertEquals(3, responses.stream()
+                .filter(response -> "true".equals(response.headers().firstValue("Idempotent-Replayed").orElse("")))
+                .count(), "exactly the three replays are flagged");
+        assertEquals(1, responses.stream()
+                .filter(response -> "false".equals(response.headers().firstValue("Idempotent-Replayed").orElse("")))
+                .count(), "exactly one attempt created it");
+    }
+
+    @Test
+    void concurrentAttemptsWithTheSameKeyCreateOneIncomeAndAllReceiveIt() throws Exception {
+        var key = UUID.randomUUID();
+        var body = incomeBody("Salario", "8000.00", "2026-07-05");
+        List<CompletableFuture<HttpResponse<String>>> attempts = List.of(
+                postAsync(INCOMES, body, USER, "Idempotency-Key", key.toString()),
+                postAsync(INCOMES, body, USER, "Idempotency-Key", key.toString()),
+                postAsync(INCOMES, body, USER, "Idempotency-Key", key.toString()),
+                postAsync(INCOMES, body, USER, "Idempotency-Key", key.toString()));
+
+        var responses = attempts.stream().map(CompletableFuture::join).toList();
+
+        assertEquals(1, incomeRepository.count(), "only one row may be written");
+        var firstId = extractId(responses.getFirst().body());
+        for (var response : responses) {
+            assertEquals(201, response.statusCode(), response.body());
+            assertEquals(firstId, extractId(response.body()), "every concurrent attempt receives the created income");
+        }
+        assertEquals(3, responses.stream()
+                .filter(response -> "true".equals(response.headers().firstValue("Idempotent-Replayed").orElse("")))
+                .count(), "exactly the three replays are flagged");
+        assertEquals(1, responses.stream()
+                .filter(response -> "false".equals(response.headers().firstValue("Idempotent-Replayed").orElse("")))
+                .count(), "exactly one attempt created it");
     }
 
     @Test
@@ -418,7 +461,161 @@ class LedgerIdempotencyAndVersionTests {
         assertEquals(200, ok.statusCode(), ok.body());
     }
 
+    // ---------- Concurrent conditional writes (need a real PostgreSQL: row locks and READ COMMITTED) ----------
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "FC_TEST_PG_URL", matches = ".+")
+    void concurrentExpenseUpdatesWithTheSameExpectedVersionLetOnlyOneWin() throws Exception {
+        var created = post(EXPENSES, expenseBody("Mercado", "175.90", "2026-07-31", "FOOD"), USER);
+        assertEquals(201, created.statusCode(), created.body());
+        var id = extractId(created.body());
+        var expected = updatedAt(created.body());
+
+        List<HttpResponse<String>> responses;
+        slowWritesOn("expenses");
+        try {
+            var first = putAsync(EXPENSES + "/" + id, expenseBody("Edicao A", "200.00", "2026-07-31", "FOOD"),
+                    USER, "X-Expected-Updated-At", expected);
+            Thread.sleep(150);
+            var second = putAsync(EXPENSES + "/" + id, expenseBody("Edicao B", "250.00", "2026-07-31", "FOOD"),
+                    USER, "X-Expected-Updated-At", expected);
+            responses = List.of(first.join(), second.join());
+        } finally {
+            slowWritesOff("expenses");
+        }
+
+        assertEquals(1, responses.stream().filter(response -> response.statusCode() == 200).count(),
+                "exactly one conditional update may pass: " + statuses(responses));
+        assertEquals(1, responses.stream().filter(response -> response.statusCode() == 409).count(),
+                "the second one must be refused: " + statuses(responses));
+        var winner = responses.stream().filter(response -> response.statusCode() == 200).findFirst().orElseThrow();
+        var conflict = responses.stream().filter(response -> response.statusCode() == 409).findFirst().orElseThrow();
+        assertProblem(conflict, "STALE_VERSION");
+        var current = objectMapper.readTree(conflict.body()).get("current");
+        assertEquals(updatedAt(winner.body()), current.get("updatedAt").asText(), "the loser sees the winner's version");
+        assertEquals(winner.body(), get(EXPENSES + "/" + id, USER).body(), "the winner's edit is the one that persists");
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "FC_TEST_PG_URL", matches = ".+")
+    void concurrentIncomeUpdatesWithTheSameExpectedVersionLetOnlyOneWin() throws Exception {
+        var created = post(INCOMES, incomeBody("Salario", "8000.00", "2026-07-05"), USER);
+        assertEquals(201, created.statusCode(), created.body());
+        var id = extractId(created.body());
+        var expected = updatedAt(created.body());
+
+        List<HttpResponse<String>> responses;
+        slowWritesOn("incomes");
+        try {
+            var first = putAsync(INCOMES + "/" + id, incomeBody("Edicao A", "8100.00", "2026-07-05"),
+                    USER, "X-Expected-Updated-At", expected);
+            Thread.sleep(150);
+            var second = putAsync(INCOMES + "/" + id, incomeBody("Edicao B", "8200.00", "2026-07-05"),
+                    USER, "X-Expected-Updated-At", expected);
+            responses = List.of(first.join(), second.join());
+        } finally {
+            slowWritesOff("incomes");
+        }
+
+        assertEquals(1, responses.stream().filter(response -> response.statusCode() == 200).count(),
+                "exactly one conditional update may pass: " + statuses(responses));
+        assertEquals(1, responses.stream().filter(response -> response.statusCode() == 409).count(),
+                "the second one must be refused: " + statuses(responses));
+        var winner = responses.stream().filter(response -> response.statusCode() == 200).findFirst().orElseThrow();
+        var conflict = responses.stream().filter(response -> response.statusCode() == 409).findFirst().orElseThrow();
+        assertProblem(conflict, "STALE_VERSION");
+        var current = objectMapper.readTree(conflict.body()).get("current");
+        assertEquals(updatedAt(winner.body()), current.get("updatedAt").asText(), "the loser sees the winner's version");
+        assertEquals(winner.body(), get(INCOMES + "/" + id, USER).body(), "the winner's edit is the one that persists");
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "FC_TEST_PG_URL", matches = ".+")
+    void concurrentExpenseDeletesWithTheSameExpectedVersionRemoveItOnceAndTheOtherSeesItGone() throws Exception {
+        var created = post(EXPENSES, expenseBody("Mercado", "175.90", "2026-07-31", "FOOD"), USER);
+        assertEquals(201, created.statusCode(), created.body());
+        var id = extractId(created.body());
+        var expected = updatedAt(created.body());
+
+        List<HttpResponse<String>> responses;
+        slowWritesOn("expenses");
+        try {
+            var first = deleteAsync(EXPENSES + "/" + id, USER, "X-Expected-Updated-At", expected);
+            Thread.sleep(150);
+            var second = deleteAsync(EXPENSES + "/" + id, USER, "X-Expected-Updated-At", expected);
+            responses = List.of(first.join(), second.join());
+        } finally {
+            slowWritesOff("expenses");
+        }
+
+        assertEquals(1, responses.stream().filter(response -> response.statusCode() == 204).count(),
+                "exactly one conditional delete may pass: " + statuses(responses));
+        assertEquals(1, responses.stream().filter(response -> response.statusCode() == 404).count(),
+                "the second one finds the expense already gone: " + statuses(responses));
+        assertEquals(0, expenseRepository.count());
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "FC_TEST_PG_URL", matches = ".+")
+    void concurrentIncomeDeletesWithTheSameExpectedVersionRemoveItOnceAndTheOtherSeesItGone() throws Exception {
+        var created = post(INCOMES, incomeBody("Salario", "8000.00", "2026-07-05"), USER);
+        assertEquals(201, created.statusCode(), created.body());
+        var id = extractId(created.body());
+        var expected = updatedAt(created.body());
+
+        List<HttpResponse<String>> responses;
+        slowWritesOn("incomes");
+        try {
+            var first = deleteAsync(INCOMES + "/" + id, USER, "X-Expected-Updated-At", expected);
+            Thread.sleep(150);
+            var second = deleteAsync(INCOMES + "/" + id, USER, "X-Expected-Updated-At", expected);
+            responses = List.of(first.join(), second.join());
+        } finally {
+            slowWritesOff("incomes");
+        }
+
+        assertEquals(1, responses.stream().filter(response -> response.statusCode() == 204).count(),
+                "exactly one conditional delete may pass: " + statuses(responses));
+        assertEquals(1, responses.stream().filter(response -> response.statusCode() == 404).count(),
+                "the second one finds the income already gone: " + statuses(responses));
+        assertEquals(0, incomeRepository.count());
+    }
+
     // ---------- helpers ----------
+
+    // Test-only database hook: makes the first writer hold its row lock long enough for the second request
+    // to arrive while it is in flight. It touches nothing outside the disposable test database and is removed
+    // at the end of each test.
+    private void slowWritesOn(String table) throws Exception {
+        try (var connection = DriverManager.getConnection(
+                System.getenv("FC_TEST_PG_URL"), System.getenv("FC_TEST_PG_USER"), System.getenv("FC_TEST_PG_PASSWORD"));
+             var statement = connection.createStatement()) {
+            statement.execute("""
+                    CREATE OR REPLACE FUNCTION fc_test_slow_write() RETURNS trigger LANGUAGE plpgsql AS $$
+                    BEGIN
+                        PERFORM pg_sleep(0.8);
+                        IF TG_OP = 'DELETE' THEN
+                            RETURN OLD;
+                        END IF;
+                        RETURN NEW;
+                    END $$""");
+            statement.execute("CREATE TRIGGER fc_test_slow_write_row BEFORE UPDATE OR DELETE ON " + table
+                    + " FOR EACH ROW EXECUTE FUNCTION fc_test_slow_write()");
+        }
+    }
+
+    private void slowWritesOff(String table) throws Exception {
+        try (var connection = DriverManager.getConnection(
+                System.getenv("FC_TEST_PG_URL"), System.getenv("FC_TEST_PG_USER"), System.getenv("FC_TEST_PG_PASSWORD"));
+             var statement = connection.createStatement()) {
+            statement.execute("DROP TRIGGER IF EXISTS fc_test_slow_write_row ON " + table);
+            statement.execute("DROP FUNCTION IF EXISTS fc_test_slow_write()");
+        }
+    }
+
+    private static String statuses(List<HttpResponse<String>> responses) {
+        return responses.stream().map(response -> response.statusCode() + " " + response.body()).toList().toString();
+    }
 
     private void assertProblem(HttpResponse<String> response, String code) {
         assertTrue(response.headers().firstValue("content-type").orElse("").startsWith("application/problem+json"),
@@ -487,6 +684,14 @@ class LedgerIdempotencyAndVersionTests {
 
     private CompletableFuture<HttpResponse<String>> postAsync(String path, String body, String userId, String... headers) {
         return httpClient.sendAsync(request("POST", path, body, userId, headers), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private CompletableFuture<HttpResponse<String>> putAsync(String path, String body, String userId, String... headers) {
+        return httpClient.sendAsync(request("PUT", path, body, userId, headers), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private CompletableFuture<HttpResponse<String>> deleteAsync(String path, String userId, String... headers) {
+        return httpClient.sendAsync(request("DELETE", path, null, userId, headers), HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpRequest request(String method, String path, String body, String userId, String... headers) {

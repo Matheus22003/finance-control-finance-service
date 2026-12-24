@@ -103,7 +103,7 @@ public class ExpenseService {
 
     @Transactional
     public ExpenseResponse update(UUID ownerUserId, UUID id, ExpenseRequest request, Instant expectedUpdatedAt) {
-        var expense = findEntity(ownerUserId, id);
+        var expense = findEntityForUpdate(ownerUserId, id);
         ExpectedVersion.requireCurrent("Expense", expectedUpdatedAt, expense.getUpdatedAt(),
                 ExpenseResponse.from(expense));
         expense.update(
@@ -117,7 +117,7 @@ public class ExpenseService {
 
     @Transactional
     public void delete(UUID ownerUserId, UUID id, Instant expectedUpdatedAt) {
-        var expense = findEntity(ownerUserId, id);
+        var expense = findEntityForUpdate(ownerUserId, id);
         ExpectedVersion.requireCurrent("Expense", expectedUpdatedAt, expense.getUpdatedAt(),
                 ExpenseResponse.from(expense));
         expenseRepository.delete(expense);
@@ -125,6 +125,12 @@ public class ExpenseService {
 
     private Expense findEntity(UUID ownerUserId, UUID id) {
         return expenseRepository.findByIdAndOwnerUserId(id, ownerUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("Expense", id));
+    }
+
+    // Row lock held until commit, so a concurrent conditional write waits and then reads the committed version.
+    private Expense findEntityForUpdate(UUID ownerUserId, UUID id) {
+        return expenseRepository.findByIdAndOwnerUserIdForUpdate(id, ownerUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("Expense", id));
     }
 
