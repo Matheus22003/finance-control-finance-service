@@ -373,6 +373,127 @@ class FinanceControlFinanceServiceApplicationTests {
     }
 
     @Test
+    void expenseOfAnotherUserIsNotFoundAndLeavesItUntouched()
+            throws IOException, InterruptedException {
+        var createResponse = post("/api/v1/finance/expenses", """
+                {
+                  "description": "Private expense",
+                  "amount": 100.00,
+                  "transactionDate": "2026-07-06",
+                  "category": "OTHER"
+                }
+                """);
+        assertEquals(201, createResponse.statusCode());
+        var id = extractId(createResponse.body());
+
+        var anotherUserId = "8750c27d-a3ff-4c8f-997b-c6f230005040";
+        var foreignGet = sendAsUser("GET", "/api/v1/finance/expenses/" + id, null, anotherUserId);
+        var foreignList = sendAsUser("GET", "/api/v1/finance/expenses", null, anotherUserId);
+
+        assertEquals(404, foreignGet.statusCode(), foreignGet.body());
+        assertTrue(foreignGet.headers().firstValue("content-type").orElse("")
+                .startsWith("application/problem+json"));
+        assertTrue(foreignGet.body().contains("\"title\":\"Resource not found\""), foreignGet.body());
+        assertTrue(!foreignGet.body().contains("Private expense"), foreignGet.body());
+        assertEquals(200, foreignList.statusCode());
+        assertEquals("[]", foreignList.body());
+
+        // Control: the owner still reads the same expense, so the 404 above is ownership and not a missing row.
+        var ownGet = get("/api/v1/finance/expenses/" + id);
+        assertEquals(200, ownGet.statusCode(), ownGet.body());
+        assertTrue(ownGet.body().contains("Private expense"), ownGet.body());
+    }
+
+    @Test
+    void conversionOfAnotherUsersIncomeIsNotFoundAndLeavesItUntouched()
+            throws IOException, InterruptedException {
+        var incomeResponse = post("/api/v1/finance/incomes", """
+                {
+                  "description": "Private salary",
+                  "amount": 1000.00,
+                  "transactionDate": "2026-07-05"
+                }
+                """);
+        assertEquals(201, incomeResponse.statusCode());
+        var incomeId = extractId(incomeResponse.body());
+        var conversionBody = """
+                {
+                  "sourceType": "INCOME",
+                  "targetType": "EXPENSE",
+                  "description": "Converted salary",
+                  "amount": 900.00,
+                  "transactionDate": "2026-07-05",
+                  "category": "FOOD"
+                }
+                """;
+
+        var anotherUserId = "8750c27d-a3ff-4c8f-997b-c6f230005040";
+        var foreignConversion = sendAsUser(
+                "POST", "/api/v1/finance/transactions/" + incomeId + "/conversion", conversionBody, anotherUserId);
+
+        assertEquals(404, foreignConversion.statusCode(), foreignConversion.body());
+        assertTrue(foreignConversion.headers().firstValue("content-type").orElse("")
+                .startsWith("application/problem+json"));
+        assertTrue(foreignConversion.body().contains("\"title\":\"Resource not found\""),
+                foreignConversion.body());
+        assertTrue(!foreignConversion.body().contains("Private salary"), foreignConversion.body());
+
+        // Nothing moved: the source income is still the owner's and the outsider's ledger is untouched.
+        assertTrue(incomeRepository.findByIdAndOwnerUserId(
+                UUID.fromString(incomeId), UUID.fromString(DEMO_USER_ID)).isPresent());
+        assertTrue(expenseRepository.findAllByOwnerUserIdOrderByTransactionDateDescCreatedAtDesc(
+                UUID.fromString(anotherUserId)).isEmpty());
+        assertEquals("[]", sendAsUser("GET", "/api/v1/finance/expenses", null, anotherUserId).body());
+        assertEquals("[]", sendAsUser("GET", "/api/v1/finance/incomes", null, anotherUserId).body());
+
+        // Control: the owner converting the same income with the same body succeeds, so the 404 is ownership.
+        var ownConversion = post("/api/v1/finance/transactions/" + incomeId + "/conversion", conversionBody);
+        assertEquals(200, ownConversion.statusCode(), ownConversion.body());
+    }
+
+    @Test
+    void conversionOfAnotherUsersExpenseIsNotFoundAndLeavesItUntouched()
+            throws IOException, InterruptedException {
+        var expenseResponse = post("/api/v1/finance/expenses", """
+                {
+                  "description": "Private expense",
+                  "amount": 100.00,
+                  "transactionDate": "2026-07-06",
+                  "category": "OTHER"
+                }
+                """);
+        assertEquals(201, expenseResponse.statusCode());
+        var expenseId = extractId(expenseResponse.body());
+        var conversionBody = """
+                {
+                  "sourceType": "EXPENSE",
+                  "targetType": "INCOME",
+                  "description": "Converted expense",
+                  "amount": 90.00,
+                  "transactionDate": "2026-07-06",
+                  "category": null
+                }
+                """;
+
+        var anotherUserId = "8750c27d-a3ff-4c8f-997b-c6f230005040";
+        var foreignConversion = sendAsUser(
+                "POST", "/api/v1/finance/transactions/" + expenseId + "/conversion", conversionBody, anotherUserId);
+
+        assertEquals(404, foreignConversion.statusCode(), foreignConversion.body());
+        assertTrue(foreignConversion.body().contains("\"title\":\"Resource not found\""),
+                foreignConversion.body());
+        assertTrue(!foreignConversion.body().contains("Private expense"), foreignConversion.body());
+        assertTrue(expenseRepository.findByIdAndOwnerUserId(
+                UUID.fromString(expenseId), UUID.fromString(DEMO_USER_ID)).isPresent());
+        assertEquals("[]", sendAsUser("GET", "/api/v1/finance/incomes", null, anotherUserId).body());
+        assertEquals("[]", sendAsUser("GET", "/api/v1/finance/expenses", null, anotherUserId).body());
+
+        // Control: the owner converting the same expense with the same body succeeds, so the 404 is ownership.
+        var ownConversion = post("/api/v1/finance/transactions/" + expenseId + "/conversion", conversionBody);
+        assertEquals(200, ownConversion.statusCode(), ownConversion.body());
+    }
+
+    @Test
     void internalAccountDeletionRemovesOnlyTheRequestedUsersData()
             throws IOException, InterruptedException {
         assertEquals(201, post("/api/v1/finance/incomes", """
