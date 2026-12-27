@@ -84,6 +84,9 @@ final class StatementParser {
     }
 
     static Parsed parse(String text, DocumentKind kind, LocalDate periodEnd) {
+        if (kind == DocumentKind.CARD_BILL && CardBillParser.supports(text)) {
+            return CardBillParser.parse(text, periodEnd);
+        }
         var lines = lines(text);
         boolean balanceLayout = BALANCE_COLUMN.matcher(text).find();
 
