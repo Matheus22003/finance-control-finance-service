@@ -8,6 +8,7 @@
 - publicação versionada de imagem Docker multiarch no GHCR, com SBOM e proveniência.
 - importação de extratos no layout do Mercado Pago, com a direção (Entrada/Saída) escrita depois do valor.
 - importação de extratos de conta com as colunas Valor e Saldo, que o Itaú usa para listar receitas sem sinal.
+- importação de faturas de cartão no layout "Detalhamento da Fatura" em duas colunas: compras, pagamentos, créditos e estornos com o sinal da fatura, parcelas identificadas como impressas (`(Parcela dd/dd)`), IOF de compras em dólar e datas sem ano fixadas pelo fechamento impresso; o import confere a soma com o "Resumo da Fatura" e falha com `PDF_TOTAL_MISMATCH` em vez de gravar números parciais.
 
 ### Fixed
 
