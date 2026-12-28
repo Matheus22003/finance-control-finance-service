@@ -11,6 +11,8 @@
 - importação de faturas de cartão no layout "Detalhamento da Fatura" em duas colunas: compras, pagamentos, créditos e estornos com o sinal da fatura, parcelas identificadas como impressas (`(Parcela dd/dd)`), IOF de compras em dólar e datas sem ano fixadas pelo fechamento impresso; o import confere a soma com o "Resumo da Fatura" e falha com `PDF_TOTAL_MISMATCH` em vez de gravar números parciais.
 
 ### Fixed
+- a contagem de linhas já no ledger passa a ser por ocorrência: duas linhas idênticas no arquivo com uma já salva gravam uma e ignoram uma, em vez de perder a segunda; zero e duas prévias também conferem, e o resultado não depende da ordem em que as escolhas são gravadas.
+- reimportar um PDF já confirmado deixa de devolver o recibo antigo: o rascunho volta ao estado de revisão e os lançamentos já salvos aparecem como conflito, e confirmar não grava uma linha idêntica de novo (contador de ignorados inclui as que já estavam no ledger).
 
 - PDFs de extrato protegidos apenas por criptografia RC4 com senha de usuário vazia passam a ser aceitos.
 - PDF realmente protegido por senha devolve `PDF_PASSWORD_REQUIRED` com instrução de como resolver, em vez de "arquivo ilegível".

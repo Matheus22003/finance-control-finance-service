@@ -118,12 +118,26 @@ class PdfImportService {
             throw changed(changed);
         }
 
+        // The ledger is read once, before any write of this confirmation, so the count of equal rows
+        // does not depend on when each choice happens to be saved. The rows the user chose to import
+        // are then matched one to one against those existing copies: a copy already in the ledger
+        // absorbs at most one file row, and every row beyond that is saved as a genuine new one.
+        var existing = new HashMap<ImportComparison.Key, Long>();
         var saved = new ArrayList<SavedEntry>();
         for (var item : items) {
-            if (choices.get(item.id()).decision() == Decision.IMPORT) {
-                saved.add(save(owner, item));
+            if (choices.get(item.id()).decision() != Decision.IMPORT) {
+                continue;
             }
+            var key = ImportComparison.key(item.entry());
+            long copies = existing.computeIfAbsent(key, ignored -> comparison.existingCopies(owner, item.entry()));
+            if (copies > 0) {
+                existing.put(key, copies - 1);
+                continue;
+            }
+            saved.add(save(owner, item));
         }
+        // The review is complete, so the counter is what the user chose to skip plus what was already
+        // in the ledger and was therefore not saved again.
         var receipt = new Receipt(clock.instant(), List.copyOf(saved), items.size() - saved.size());
         store.update(draft, new Data(draft.data().kind(), draft.data().unparsedRows(), List.of(), receipt),
                 Instant.parse("9999-12-31T00:00:00Z"));

@@ -26,7 +26,7 @@ class CardBillImportServiceTests {
     @Autowired JdbcTemplate jdbc;
 
     @Test
-    void importsTheCardBillAndDeduplicatesTheReupload() throws IOException {
+    void importsTheCardBillAndReopensTheReuploadWithoutDuplicating() throws IOException {
         var owner = UUID.randomUUID();
         var text = extractFixture("F15-fatura-cartao-duas-colunas.pdf");
 
@@ -43,11 +43,15 @@ class CardBillImportServiceTests {
         assertThat(count("incomes", owner)).isEqualTo(6);
         assertThat(count("expenses", owner)).isEqualTo(28);
 
-        // The same file uploaded again must replay the receipt instead of duplicating the entries.
+        // O mesmo arquivo outra vez volta à revisão; confirmar não duplica e não devolve recibo velho.
         var repeated = imports.start(owner, DocumentKind.CARD_BILL, null, text);
         assertThat(repeated.id()).isEqualTo(draft.id());
-        assertThat(repeated.receipt()).isEqualTo(receipt);
-        assertThat(repeated.items()).isEmpty();
+        assertThat(repeated.status()).isEqualTo(Status.REVIEW);
+        assertThat(repeated.receipt()).isNull();
+        assertThat(repeated.items()).hasSize(34).allSatisfy(item -> assertThat(item.matchCount()).isPositive());
+        var second = imports.confirm(owner, draft.id(),
+                new ConfirmRequest(repeated.items().stream().map(item -> choose(item, Decision.IMPORT)).toList()));
+        assertThat(second.saved()).isEmpty();
         assertThat(count("incomes", owner)).isEqualTo(6);
         assertThat(count("expenses", owner)).isEqualTo(28);
     }
