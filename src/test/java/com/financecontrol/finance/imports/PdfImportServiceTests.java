@@ -2,6 +2,8 @@ package com.financecontrol.finance.imports;
 
 import com.financecontrol.finance.contract.income.IncomeRequest;
 import com.financecontrol.finance.domain.TransactionKind;
+import com.financecontrol.finance.contract.expense.ExpenseRequest;
+import com.financecontrol.finance.service.ExpenseService;
 import com.financecontrol.finance.service.IncomeService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,6 +16,7 @@ import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -25,6 +28,7 @@ import static org.assertj.core.api.Assertions.*;
 class PdfImportServiceTests {
     @Autowired PdfImportService imports;
     @Autowired IncomeService incomes;
+    @Autowired ExpenseService expenses;
     @Autowired JdbcTemplate jdbc;
 
     @Test
@@ -72,12 +76,14 @@ class PdfImportServiceTests {
                 .containsExactly(MatchSource.EXISTING, MatchSource.BATCH);
         assertThat(repeatedUpload.items().get(1).matches()).extracting(Match::source)
                 .contains(MatchSource.EXISTING);
+        // O arquivo traz duas linhas idênticas e o ledger tem uma. A que está absorve uma do arquivo; a
+        // outra é uma ocorrência legítima e é gravada. O crédito é absorvido pela receita que já existe.
         var again = imports.confirm(owner, draft.id(),
                 new ConfirmRequest(repeatedUpload.items().stream().map(item -> choose(item, Decision.IMPORT)).toList()));
-        assertThat(again.saved()).isEmpty();
-        assertThat(again.skippedCount()).isEqualTo(3);
+        assertThat(again.saved()).hasSize(1);
+        assertThat(again.skippedCount()).isEqualTo(2);
         assertThat(count("incomes", owner)).isOne();
-        assertThat(count("expenses", owner)).isOne();
+        assertThat(count("expenses", owner)).isEqualTo(2);
     }
 
     @Test
@@ -122,6 +128,75 @@ class PdfImportServiceTests {
         assertThat(receipt.saved()).isEmpty();
         assertThat(receipt.skippedCount()).isOne();
         assertThat(count("expenses", owner)).isOne();
+    }
+
+    @Test
+    void twoIdenticalRowsWithOneAlreadySavedImportOnceAndSkipTheAlreadySavedOne() {
+        var owner = UUID.randomUUID();
+        String row = "10/12/2026 Mercado ficticio   -R$ 25,00";
+        seed(owner, LocalDate.of(2026, 12, 10), "Mercado ficticio", 2500L);
+        assertThat(count("expenses", owner)).isOne();
+
+        // Duas ocorrências no arquivo e uma já no ledger: a prévia absorve uma linha, a outra é gravada.
+        var draft = imports.start(owner, DocumentKind.STATEMENT, null, row + "\n" + row + "\n");
+        assertThat(draft.items()).hasSize(2);
+        var receipt = imports.confirm(owner, draft.id(), new ConfirmRequest(
+                draft.items().stream().map(item -> choose(item, Decision.IMPORT)).toList()));
+        assertThat(receipt.saved()).hasSize(1);
+        assertThat(receipt.skippedCount()).isOne();
+        assertThat(count("expenses", owner)).isEqualTo(2);
+    }
+
+    @Test
+    void theDuplicateCountDoesNotDependOnTheOrderInWhichRowsAreSaved() {
+        var owner = UUID.randomUUID();
+        String row = "13/12/2026 Livraria ficticia   -R$ 12,00";
+        seed(owner, LocalDate.of(2026, 12, 13), "Livraria ficticia", 1200L);
+
+        // As duas escolhas são idênticas; a que for gravada primeiro não pode consumir a cópia prévia
+        // da outra. Em qualquer ordem o resultado tem de ser uma gravada e uma ignorada.
+        var draft = imports.start(owner, DocumentKind.STATEMENT, null, row + "\n" + row + "\n");
+        var reversed = new ArrayList<>(draft.items());
+        java.util.Collections.reverse(reversed);
+        var receipt = imports.confirm(owner, draft.id(), new ConfirmRequest(
+                reversed.stream().map(item -> choose(item, Decision.IMPORT)).toList()));
+        assertThat(receipt.saved()).hasSize(1);
+        assertThat(receipt.skippedCount()).isOne();
+        assertThat(count("expenses", owner)).isEqualTo(2);
+    }
+
+    @Test
+    void twoIdenticalRowsWithNoPriorImportBothSave() {
+        var owner = UUID.randomUUID();
+        String row = "11/12/2026 Padaria ficticia   -R$ 7,00";
+        var draft = imports.start(owner, DocumentKind.STATEMENT, null, row + "\n" + row + "\n");
+        var receipt = imports.confirm(owner, draft.id(), new ConfirmRequest(
+                draft.items().stream().map(item -> choose(item, Decision.IMPORT)).toList()));
+        assertThat(receipt.saved()).hasSize(2);
+        assertThat(receipt.skippedCount()).isZero();
+        assertThat(count("expenses", owner)).isEqualTo(2);
+    }
+
+    @Test
+    void twoIdenticalRowsWithTwoAlreadySavedSaveNeither() {
+        var owner = UUID.randomUUID();
+        String row = "12/12/2026 Farmacia ficticia   -R$ 9,00";
+        seed(owner, LocalDate.of(2026, 12, 12), "Farmacia ficticia", 900L);
+        seed(owner, LocalDate.of(2026, 12, 12), "Farmacia ficticia", 900L);
+        assertThat(count("expenses", owner)).isEqualTo(2);
+
+        var draft = imports.start(owner, DocumentKind.STATEMENT, null, row + "\n" + row + "\n");
+        var receipt = imports.confirm(owner, draft.id(), new ConfirmRequest(
+                draft.items().stream().map(item -> choose(item, Decision.IMPORT)).toList()));
+        assertThat(receipt.saved()).isEmpty();
+        assertThat(receipt.skippedCount()).isEqualTo(2);
+        assertThat(count("expenses", owner)).isEqualTo(2);
+    }
+
+    /** Puts a row in the ledger the way the ledger API does, so it exists before the file arrives. */
+    private void seed(UUID owner, LocalDate date, String description, long amountCents) {
+        expenses.create(owner, new ExpenseRequest(description,
+                BigDecimal.valueOf(amountCents, 2), date, "OTHER"));
     }
 
     @Test

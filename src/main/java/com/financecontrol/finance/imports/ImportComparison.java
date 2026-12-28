@@ -8,6 +8,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.text.Normalizer;
+import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.regex.Pattern;
@@ -47,15 +48,30 @@ final class ImportComparison {
         return batch.stream().map(item -> review(item, batch, existing)).toList();
     }
 
-    /** True when this exact row (kind, date, amount and description) is already in the ledger. */
-    boolean exists(UUID owner, Entry entry) {
+    /**
+     * Identity of a row for the duplicate count: two rows with the same key are indistinguishable in
+     * the ledger, so a cached count can serve both of them.
+     */
+    record Key(TransactionKind kind, LocalDate date, long amountCents, String description) {}
+
+    static Key key(Entry entry) {
+        return new Key(entry.kind(), entry.transactionDate(), entry.amountCents(), normalize(entry.description()));
+    }
+
+    /**
+     * How many rows equal to this one (kind, date, amount and description) are already in the ledger.
+     * Counting instead of asking "does one exist" is what keeps two legitimate identical rows of the
+     * file from collapsing into one when the ledger already had one of them.
+     */
+    long existingCopies(UUID owner, Entry entry) {
         var table = entry.kind() == TransactionKind.EXPENSE ? "expenses" : "incomes";
         var sql = "SELECT description FROM " + table
                 + " WHERE owner_user_id = :owner AND transaction_date = :date AND amount = :amount";
         return jdbc.query(sql, Map.of("owner", owner, "date", entry.transactionDate(),
                         "amount", java.math.BigDecimal.valueOf(entry.amountCents(), 2)),
                 (row, index) -> row.getString("description"))
-                .stream().anyMatch(description -> normalize(description).equals(normalize(entry.description())));
+                .stream().filter(description -> normalize(description).equals(normalize(entry.description())))
+                .count();
     }
 
     private ReviewItem review(Item item, List<Item> batch, List<Item> existing) {
