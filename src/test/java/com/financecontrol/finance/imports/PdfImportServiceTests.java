@@ -61,11 +61,66 @@ class PdfImportServiceTests {
         assertThat(receipt.saved()).hasSize(2);
         assertThat(receipt.skippedCount()).isOne();
         assertThat(imports.confirm(owner, draft.id(), choices)).isEqualTo(receipt);
+        // Reimportar o mesmo arquivo reabre a revisão: os lançamentos salvos aparecem como conflito,
+        // nada é reescrito e a confirmação não devolve o recibo antigo.
         var repeatedUpload = imports.start(owner, DocumentKind.STATEMENT, null, statement);
         assertThat(repeatedUpload.id()).isEqualTo(draft.id());
-        assertThat(repeatedUpload.receipt()).isEqualTo(receipt);
-        assertThat(repeatedUpload.items()).isEmpty();
+        assertThat(repeatedUpload.status()).isEqualTo(Status.REVIEW);
+        assertThat(repeatedUpload.receipt()).isNull();
+        assertThat(repeatedUpload.items()).hasSize(3);
+        assertThat(repeatedUpload.items().get(0).matches()).extracting(Match::source)
+                .containsExactly(MatchSource.EXISTING, MatchSource.BATCH);
+        assertThat(repeatedUpload.items().get(1).matches()).extracting(Match::source)
+                .contains(MatchSource.EXISTING);
+        var again = imports.confirm(owner, draft.id(),
+                new ConfirmRequest(repeatedUpload.items().stream().map(item -> choose(item, Decision.IMPORT)).toList()));
+        assertThat(again.saved()).isEmpty();
+        assertThat(again.skippedCount()).isEqualTo(3);
         assertThat(count("incomes", owner)).isOne();
+        assertThat(count("expenses", owner)).isOne();
+    }
+
+    @Test
+    void reimportOfAConfirmedFileKeepsAnOpenDraftOpenInsteadOfReopeningIt() {
+        var owner = UUID.randomUUID();
+        String statement = "10/12/2026 Mercado ficticio   -R$ 25,00";
+        var open = imports.start(owner, DocumentKind.STATEMENT, null, statement);
+        var reopened = imports.start(owner, DocumentKind.STATEMENT, null, statement);
+        assertThat(reopened.id()).isEqualTo(open.id());
+        assertThat(reopened.status()).isEqualTo(Status.REVIEW);
+        assertThat(reopened.items()).hasSize(1);
+        assertThat(reopened.items().getFirst().reviewToken()).isEqualTo(open.items().getFirst().reviewToken());
+        assertThat(count("expenses", owner)).isZero();
+    }
+
+    @Test
+    void reimportAfterAnEditStillShowsTheSavedRowAsAConflict() {
+        var owner = UUID.randomUUID();
+        String statement = "10/12/2026 Mercado ficticio   -R$ 25,00";
+        var draft = imports.start(owner, DocumentKind.STATEMENT, null, statement);
+        var item = draft.items().getFirst();
+        var edited = imports.edit(owner, draft.id(), item.id(),
+                new EditRequest(item.reviewToken(), new Entry(TransactionKind.EXPENSE,
+                        LocalDate.of(2026, 12, 10), "Mercado ficticio editado", 2500L, "OTHER")));
+        imports.confirm(owner, draft.id(), new ConfirmRequest(
+                List.of(choose(edited.items().getFirst(), Decision.IMPORT))));
+        assertThat(count("expenses", owner)).isOne();
+
+        // A descrição editada não é idêntica ao texto do arquivo, por isso o dedupe exacto não se aplica;
+        // a revisão mostra a linha do ledger como conflito e a decisão de importar fica com o utilizador.
+        var repeated = imports.start(owner, DocumentKind.STATEMENT, null, statement);
+        assertThat(repeated.status()).isEqualTo(Status.REVIEW);
+        assertThat(repeated.items()).singleElement().satisfies(reopen -> {
+            assertThat(reopen.entry().description()).isEqualTo("Mercado ficticio");
+            assertThat(reopen.matches()).singleElement().satisfies(match -> {
+                assertThat(match.source()).isEqualTo(MatchSource.EXISTING);
+                assertThat(match.reason()).isEqualTo(ConflictReason.SAME_DATE_AND_AMOUNT);
+            });
+        });
+        var receipt = imports.confirm(owner, draft.id(), new ConfirmRequest(
+                List.of(choose(repeated.items().getFirst(), Decision.SKIP))));
+        assertThat(receipt.saved()).isEmpty();
+        assertThat(receipt.skippedCount()).isOne();
         assertThat(count("expenses", owner)).isOne();
     }
 
@@ -95,7 +150,7 @@ class PdfImportServiceTests {
     }
 
     @Test
-    void importsAMercadoPagoStylePdfEndToEndAndDeduplicatesTheReupload() throws IOException {
+    void importsAMercadoPagoStylePdfEndToEndAndReopensTheReuploadWithoutDuplicating() throws IOException {
         var owner = UUID.randomUUID();
         var text = extractFixture("F12b-mercado-pago-rc4-vazio.pdf");
 
@@ -115,11 +170,16 @@ class PdfImportServiceTests {
         assertThat(count("incomes", owner)).isEqualTo(3);
         assertThat(count("expenses", owner)).isEqualTo(5);
 
-        // Uploading the very same statement again must replay the receipt and not duplicate rows.
+        // O mesmo arquivo outra vez volta à revisão com conflito em cada linha, e confirmar não duplica.
         var repeated = imports.start(owner, DocumentKind.STATEMENT, null, text);
         assertThat(repeated.id()).isEqualTo(draft.id());
-        assertThat(repeated.receipt()).isEqualTo(receipt);
-        assertThat(repeated.items()).isEmpty();
+        assertThat(repeated.status()).isEqualTo(Status.REVIEW);
+        assertThat(repeated.receipt()).isNull();
+        assertThat(repeated.items()).hasSize(8).allSatisfy(item -> assertThat(item.matchCount()).isPositive());
+        var second = imports.confirm(owner, draft.id(),
+                new ConfirmRequest(repeated.items().stream().map(item -> choose(item, Decision.IMPORT)).toList()));
+        assertThat(second.saved()).isEmpty();
+        assertThat(second.skippedCount()).isEqualTo(8);
         assertThat(count("incomes", owner)).isEqualTo(3);
         assertThat(count("expenses", owner)).isEqualTo(5);
     }
@@ -141,10 +201,13 @@ class PdfImportServiceTests {
         // 16 movements, of which the debits become expenses and the credits become incomes.
         assertThat(count("incomes", owner) + count("expenses", owner)).isEqualTo(16);
 
-        // The reupload replays the receipt instead of importing the same rows twice.
+        // A reimportação volta à revisão com os lançamentos existentes como conflito, sem duplicar.
         var repeated = imports.start(owner, DocumentKind.STATEMENT, null, text);
         assertThat(repeated.id()).isEqualTo(draft.id());
-        assertThat(repeated.items()).isEmpty();
+        assertThat(repeated.status()).isEqualTo(Status.REVIEW);
+        assertThat(repeated.items()).hasSize(16).allSatisfy(item -> assertThat(item.matchCount()).isPositive());
+        imports.confirm(owner, draft.id(),
+                new ConfirmRequest(repeated.items().stream().map(item -> choose(item, Decision.IMPORT)).toList()));
         assertThat(count("incomes", owner) + count("expenses", owner)).isEqualTo(16);
     }
 

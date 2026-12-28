@@ -47,9 +47,18 @@ class ImportDraftStore {
                 VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING
                 """, UUID.randomUUID(), owner, key, Timestamp.from(clock.instant().plusSeconds(86400)),
                 json.writeValueAsString(data));
-        return jdbc.queryForObject("""
+        var stored = jdbc.queryForObject("""
                 SELECT id, expires_at, payload FROM finance_pdf_imports WHERE owner_user_id = ? AND source_key = ?
                 """, this::read, owner, key);
+        if (stored.data().receipt() == null) {
+            return stored;
+        }
+        // A confirmed import is not replayed as this upload: it turns back into a review, so the rows
+        // already saved appear as conflicts and the confirmation does not present an old receipt.
+        var review = new Data(data.kind(), data.unparsedRows(), data.items(), null);
+        var expiresAt = clock.instant().plusSeconds(86400);
+        update(stored, review, expiresAt);
+        return new Stored(stored.id(), expiresAt, review);
     }
 
     void update(Stored draft, Data data, Instant expiresAt) {

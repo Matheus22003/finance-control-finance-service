@@ -120,10 +120,13 @@ class PdfImportService {
 
         var saved = new ArrayList<SavedEntry>();
         for (var item : items) {
-            if (choices.get(item.id()).decision() == Decision.IMPORT) {
+            if (choices.get(item.id()).decision() == Decision.IMPORT
+                    && !comparison.exists(owner, item.entry())) {
                 saved.add(save(owner, item));
             }
         }
+        // The review is complete, so the counter is what the user chose to skip plus what was already
+        // in the ledger and was therefore not saved again.
         var receipt = new Receipt(clock.instant(), List.copyOf(saved), items.size() - saved.size());
         store.update(draft, new Data(draft.data().kind(), draft.data().unparsedRows(), List.of(), receipt),
                 Instant.parse("9999-12-31T00:00:00Z"));

@@ -47,6 +47,17 @@ final class ImportComparison {
         return batch.stream().map(item -> review(item, batch, existing)).toList();
     }
 
+    /** True when this exact row (kind, date, amount and description) is already in the ledger. */
+    boolean exists(UUID owner, Entry entry) {
+        var table = entry.kind() == TransactionKind.EXPENSE ? "expenses" : "incomes";
+        var sql = "SELECT description FROM " + table
+                + " WHERE owner_user_id = :owner AND transaction_date = :date AND amount = :amount";
+        return jdbc.query(sql, Map.of("owner", owner, "date", entry.transactionDate(),
+                        "amount", java.math.BigDecimal.valueOf(entry.amountCents(), 2)),
+                (row, index) -> row.getString("description"))
+                .stream().anyMatch(description -> normalize(description).equals(normalize(entry.description())));
+    }
+
     private ReviewItem review(Item item, List<Item> batch, List<Item> existing) {
         var matches = Stream.concat(
                         existing.stream().map(candidate -> match(item.entry(), candidate, MatchSource.EXISTING)),
